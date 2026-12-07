@@ -1,0 +1,59 @@
+name: Check
+
+on:
+  push:
+    paths:
+      - '**.clj'
+      - '**.cljc'
+      - '**.cljs'
+      - '**.bb'
+      - '**.edn'
+      - '**.repl'
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        os: [ubuntu-latest]
+        java-version: ['11', '17', '21']
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: ${{ matrix.java-version }}
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 18
+
+      - uses: DeLaGuardo/setup-clojure@13.4
+        with:
+          cli: '1.12.2.1565'
+          bb: '1.12.208'
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.m2/repository
+            ~/.gitlibs
+            ~/.deps.clj
+          key: deps-${{ hashFiles('deps.edn') }}
+          restore-keys: deps-
+
+      - run: clojure -X:dev user/xr! '{:path "check"}'
+
+      - run: clojure -A:dev -X cognitect.test-runner.api/test
+
+      - run: npm install
+
+      - run: npx shadow-cljs compile test && node out/test.js
+
+      - run: bb test/run.bb

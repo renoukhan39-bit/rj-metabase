@@ -1,0 +1,366 @@
+(ns metabase.core.core
+  (:require
+   [clojure.string :as str]
+   [clojure.tools.trace :as trace]
+   [environ.core :as env]
+   [metabase.analytics-interface.core :as analytics]
+   [metabase.analytics.core :as analytics.core]
+   [metabase.api-routes.core :as api-routes]
+   [metabase.app-db.core :as mdb]
+   [metabase.classloader.core :as classloader]
+   [metabase.cloud-migration.core :as cloud-migration]
+   [metabase.config.core :as config]
+   [metabase.core.config-from-file :as config-from-file]
+   [metabase.core.init]
+   [metabase.core.perf :as perf]
+   [metabase.driver.mysql]
+   [metabase.driver.postgres]
+   [metabase.embedding.settings :as embed.settings]
+   [metabase.events.core :as events]
+   [metabase.global-system.system :as global-system]
+   [metabase.initialization-status.core :as init-status]
+   [metabase.llm.startup :as llm.startup]
+   [metabase.logger.core :as logger]
+   [metabase.mcp.http-handler :as mcp.http-handler]
+   [metabase.metrics.core :as metrics]
+   [metabase.notification.core :as notification]
+   [metabase.oauth-server.api :as oauth-server.api]
+   [metabase.plugins.core :as plugins]
+   [metabase.premium-features.core :as premium-features :refer [defenterprise]]
+   [metabase.sample-data.core :as sample-data]
+   [metabase.search.embeddings.startup :as embeddings.startup]
+   [metabase.server.core :as server]
+   [metabase.settings.core :as setting]
+   [metabase.setup.core :as setup]
+   [metabase.sso.auth-wrapper :as auth-wrapper]
+   [metabase.startup.core :as startup]
+   [metabase.system.core :as system]
+   [metabase.task.core :as task]
+   [metabase.tracing.core :as tracing]
+   [metabase.util :as u]
+   [metabase.util.log :as log]
+   [metabase.util.queue :as queue]
+   [metabase.util.system-info :as u.system-info]
+   [metabase.warehouses.models.database :as database])
+  (:import
+   (java.lang.management ManagementFactory)
+   (sun.misc Signal SignalHandler)))
+
+(set! *warn-on-reflection* true)
+
+(comment
+  metabase.core.init/keep-me
+  ;; Load up the drivers shipped as part of the main codebase, so they will show up in the list of available DB types.
+  ;; H2 is intentionally omitted: lazy-loaded on demand so the H2 library can be absent from the classpath.
+  metabase.driver.mysql/keep-me
+  metabase.driver.postgres/keep-me
+  ;; Make sure the custom Metabase logger code gets loaded up so we use our custom logger for performance reasons.
+  logger/keep-me)
+
+;; don't i18n this, it's legalese
+(log/info
+ (format "\nMetabase %s" config/mb-version-string)
+ (format "\n\nCopyright © %d Metabase, Inc." (.getYear (java.time.LocalDate/now)))
+ (str "\n\n"
+      (if config/ee-available?
+        (str "Metabase Enterprise Edition extensions are PRESENT."
+             "\n\n"
+             "Usage of Metabase Enterprise Edition features are subject to the Metabase Commercial License."
+             "See https://www.metabase.com/license/commercial for details.")
+        "Metabase Enterprise Edition extensions are NOT PRESENT.")))
+
+;;; --------------------------------------------------- Info Metric---------------------------------------------------
+
+(defmethod analytics.core/known-labels :metabase-info/build
+  [_]
+  ;; We need to update the labels configured for this metric before we expose anything new added to `mb-version-info`
+  [(merge (select-keys config/mb-version-info [:tag :hash :date])
+          {:version       config/mb-version-string
+           :major-version (config/current-major-version)})])
+
+(defmethod analytics.core/initial-value :metabase-info/build [_ _] 1)
+
+;;; --------------------------------------------------- Lifecycle ----------------------------------------------------
+
+(defn- print-setup-url
+  "Print the setup url during instance initialization."
+  []
+  (let [hostname  (or (config/config-str :mb-jetty-host) "localhost")
+        port      (config/config-int :mb-jetty-port)
+        site-url  (or (system/site-url)
+                      (str "http://"
+                           hostname
+                           (when-not (= 80 port) (str ":" port))))
+        setup-url (str site-url "/setup/")]
+    (log/info (u/format-color 'green
+                              (str "Please use the following URL to setup your Metabase installation:"
+                                   "\n\n"
+                                   setup-url
+                                   "\n\n")))))
+
+(defn- create-setup-token-and-log-setup-url!
+  "Create and set a new setup token and log it."
+  []
+  (setup/create-token!)   ; we need this here to create the initial token
+  (print-setup-url))
+
+;; Named here because no one module can see both sides: the web server's requests run queries on warehouse pools and
+;; record traces.
+;; For now the explicit steps in [[destroy!]] stop the server and tracing before this halt runs, so these edges take
+;; effect as those steps move into the halt.
+(def ^:private system-dependencies
+  "Component key -> the keys of the components it uses, each of which [[global-system/halt!]] stops after it."
+  {:metabase.server.instance/server #{:metabase.driver.sql-jdbc.connection/pools
+                                      :metabase.tracing.core/otel-sdk}})
+
+;; TODO (Chris 2026-11-13) -- Move these stops into the halt one component at a time, until the halt stops them all.
+;; A component can move once it is started through the global system and what it uses is in [[system-dependencies]],
+;; since the halt takes its order from those edges and not from this list.
+;; Two limits of the halt matter more as steps move in.
+;; It does not wait for a stop already running on another thread.
+;; It waits for a start in flight with no timeout, while the process has about 30 seconds to shut down.
+(defn- shutdown-steps
+  "The steps [[destroy!]] runs, in order, as `[label thunk]` pairs."
+  []
+  [["stop queue listeners"        #(queue/stop-listeners!)]
+   ["stop the token refresher"    #(premium-features/stop-refresher!)]
+   ["run shutdown logic"          #(startup/run-shutdown-logic!)]
+   ["stop the scheduler"          #(task/stop-scheduler!)]
+   ["stop the web server"         #(server/stop-web-server!)]
+   ["shut down tracing"           #(tracing/shutdown!)]
+   ["shut down analytics"         #(analytics.core/shutdown!)]
+   ["shut down notifications"     #(notification/shutdown!)]
+   ;; This timeout was chosen based on a 30s default termination grace period in Kubernetes.
+   ["release migration locks"     #(mdb/release-migration-locks! 20)]
+   ;; whatever else the global system started, such as warehouse connection pools, each before the components it uses;
+   ;; after the migration locks are released, since a component this halts could be one that release needs
+   ["halt the global system"      #(global-system/halt! system-dependencies)]
+   ["stop performance monitoring" #(perf/stop-monitoring!)]
+   ["shut down agents"            shutdown-agents]])
+
+;; Every step runs even when an earlier one throws, so one failed stop skips neither the web server nor the locks.
+;; Each failure is logged as it happens, so a later step that outlasts the shutdown time cannot lose it.
+;;
+;; No test runs these steps or a real halt, since a halt stops what the test JVM shares, like its web server.
+;; Check a change to them by sending SIGTERM to a running server that has a warehouse pool open.
+;; TODO (Chris 2026-11-13) -- Make that check a CI step that fails unless the log shows a complete shutdown with no
+;; failed step.
+(defn- destroy!
+  "General application shutdown function which should be called once at application shutdown."
+  []
+  (log/info "Metabase Shutting Down ...")
+  (let [failures (u/run-each! (for [[step thunk] (shutdown-steps)]
+                                [step (fn []
+                                        (try
+                                          (thunk)
+                                          (catch Throwable e
+                                            (log/errorf e "Shutdown step failed: %s" step)
+                                            (throw e))))]))]
+    (if (seq failures)
+      (log/warnf "Metabase Shutdown COMPLETE, with %d failed steps" (count failures))
+      (log/info "Metabase Shutdown COMPLETE"))))
+
+(defenterprise ensure-audit-db-installed!
+  "OSS implementation of `audit-db/ensure-db-installed!`, which is an enterprise feature, so does nothing in the OSS
+  version."
+  metabase-enterprise.audit-app.audit []
+  (log/info "Not installing EE audit app DB")
+  ::noop)
+
+(defn- signal-handler
+  "Create a signal handler that logs the received signal and then delegates to the original handler."
+  [^String signal-name ^SignalHandler original-handler]
+  (reify SignalHandler
+    (handle [_ sig]
+      (log/warnf "Received system signal: SIG%s" (.getName sig))
+      (when original-handler
+        (try
+          (.handle original-handler sig)
+          (catch Exception e
+            (log/errorf "Error calling original signal handler for SIG%s: %s" signal-name (ex-message e))))))))
+
+(defn- init-signal-logging!
+  "Set up signal handlers to log system signals like SIGTERM, SIGINT, etc."
+  []
+  (let [signals-to-log ["TERM" "INT" "HUP" "QUIT"]]
+    (log/debug "Setting up signal logging...")
+    (doseq [signal-name signals-to-log]
+      (try
+        (let [signal (Signal. signal-name)
+              ;; Capture the current handler before replacing it
+              original-handler (try
+                                 (Signal/handle signal SignalHandler/SIG_DFL)
+                                 (catch Exception _ nil))
+              ;; Create our logging handler that delegates to the original
+              logging-handler (signal-handler signal-name original-handler)]
+          (Signal/handle signal logging-handler)
+          (log/debugf "Signal handler registered for SIG%s" signal-name))
+        (catch IllegalArgumentException e
+          (log/debugf "Ignoring invalid signal SIG%s: %s" signal-name (.getMessage e)))
+        (catch Exception e
+          (log/warnf "Failed to register signal handler for SIG%s: %s" signal-name (ex-message e)))))))
+
+(defn- reconcile-sample-database!
+  "Bring the sample database into line with the bundled one, adding it on a new install if there is none.
+
+  Keyed on whether a sample database row is present rather than on whether this is a new install: the
+  `CreateSampleContentV2` migration seeds that row before this runs, and an instance with no users reports a
+  new install on every boot, so keying on the install leaves a seeded sample database unreconciled forever -
+  including across a change of bundled engine. A missing row is only re-added on a new install, so a sample
+  database deleted by an admin stays deleted."
+  [new-install?]
+  (if (sample-data/sample-database-id)
+    (sample-data/update-sample-database-if-needed!)
+    (when (and new-install? (config/load-sample-content?))
+      (sample-data/extract-and-sync-sample-database!))))
+
+(defn- init!*
+  "General application initialization function which should be run once at application startup."
+  []
+  (log/infof "Starting Metabase version %s ..." config/mb-version-string)
+  (log/infof "System info:\n %s" (pr-str (u.system-info/system-info)))
+  (perf/maybe-enable-monitoring!)
+  (init-signal-logging!)
+  (init-status/set-progress! 0.1)
+  ;; First of all, lets register a shutdown hook that will tidy things up for us on app exit
+  (.addShutdownHook (Runtime/getRuntime) (Thread. ^Runnable destroy!))
+  (init-status/set-progress! 0.2)
+  ;; Ensure the classloader is installed as soon as possible.
+  (classloader/the-classloader)
+  ;; Set up Prometheus
+  (log/info "Setting up prometheus metrics")
+  (analytics.core/setup!)
+  ;; Initialize OpenTelemetry tracing early (before plugins, no DB dependency)
+  (tracing/init!)
+  ;; load any plugins as needed
+  (plugins/load-plugins!)
+  (embeddings.startup/ensure-in-process-provider!)
+  (init-status/set-progress! 0.3)
+  (setting/validate-settings-formatting!)
+  ;; startup database.  validates connection & runs any necessary migrations
+  (log/info "Setting up and migrating Metabase DB. Please sit tight, this may take a minute...")
+  ;; Cal 2024-04-03:
+  ;; we have to skip creating sample content if we're running tests, because it causes some tests to timeout
+  ;; and the test suite can take 2x longer. this is really unfortunate because it could lead to some false
+  ;; negatives, but for now there's not much we can do
+  (mdb/setup-db! :create-sample-content? (not config/is-test?))
+  (mdb/encrypt-plaintext-columns!)
+  ;; fetch the premium token status now, so that everything below sees this instance's features
+  (premium-features/refresh-at-startup!)
+  (premium-features/start-refresher!)
+  ;; Disable read-only mode if its on during startup.
+  ;; This can happen if a cloud migration process dies during h2 dump.
+  (when (cloud-migration/read-only-mode)
+    (cloud-migration/read-only-mode! false))
+  (init-status/set-progress! 0.4)
+  (analytics.core/observe-initial-values)
+  (init-status/set-progress! 0.5)
+  (task/init-scheduler!)
+  (analytics.core/add-listeners-to-scheduler!)
+  ;; run a very quick check to see if we are doing a first time installation
+  ;; the test we are using is if there is at least 1 User in the database
+  (let [new-install? (not (setup/has-user-setup))]
+    (config-from-file/boot-initialize!)
+    (init-status/set-progress! 0.6)
+    (if new-install?
+      (do
+        (log/info "Looks like this is a new installation ... preparing setup wizard")
+        ;; create setup token
+        (create-setup-token-and-log-setup-url!)
+        ;; publish install event
+        (events/publish-event! :event/install {}))
+      ;; The instance is already set up. Clear out any stale setup token.
+      (setup/clear-token!))
+    (init-status/set-progress! 0.7)
+    (reconcile-sample-database! new-install?)
+    ;; Sample-content metrics are inserted via raw SQL and so never trigger Card after-insert hooks.
+    ;; Not critical to startup: log and carry on if it fails rather than aborting initialization.
+    (when-let [sample-db-id (sample-data/sample-database-id)]
+      (try
+        (metrics/sync-metric-dimensions-for-database! sample-db-id)
+        (catch Throwable e
+          (log/error e "Error syncing metric dimensions for the Sample Database"))))
+    (init-status/set-progress! 0.8))
+  (ensure-audit-db-installed!)
+  (notification/seed-notification!)
+
+  (init-status/set-progress! 0.85)
+  (embed.settings/check-and-sync-settings-on-startup! env/env)
+  (llm.startup/check-and-sync-settings-on-startup!)
+  (init-status/set-progress! 0.9)
+  (database/check-health!)
+  (startup/run-startup-logic!)
+  (setting/log-deprecated-env-var-usage!)
+  (init-status/set-progress! 0.95)
+  (task/start-scheduler!)
+  (queue/start-listeners!)
+  (init-status/set-complete!)
+  (log/info "Metabase Initialization COMPLETE"))
+
+(defn init!
+  "General application initialization function which should be run once at application startup. Calls [[init!*]] and
+  records the duration of startup."
+  []
+  (let [timer          (u/start-timer)
+        jvm-start-time (.getStartTime (ManagementFactory/getRuntimeMXBean))]
+    (init!*)
+    (let [init-duration-ms   (u/since-ms timer)
+          jvm-to-complete-ms (u/since-ms-wall-clock jvm-start-time)]
+      (log/infof "Metabase Initialization COMPLETE in %s (JVM uptime: %s)"
+                 (u/format-milliseconds init-duration-ms)
+                 (u/format-milliseconds jvm-to-complete-ms))
+      (system/startup-time-millis! init-duration-ms)
+      (analytics/set-gauge! :metabase-startup/init-duration-millis init-duration-ms)
+      (analytics/set-gauge! :metabase-startup/jvm-to-complete-millis jvm-to-complete-ms))))
+
+;;; -------------------------------------------------- Normal Start --------------------------------------------------
+
+(defn- start-normally []
+  (log/info "Starting Metabase in STANDALONE mode")
+  (try
+    ;; launch embedded webserver
+    (let [server-routes (server/make-routes {:api        #'api-routes/routes
+                                             :auth       #'auth-wrapper/routes
+                                             :oauth      #'oauth-server.api/oauth-routes
+                                             :well-known #'oauth-server.api/well-known-routes})
+          handler       (server/make-handler server-routes #'mcp.http-handler/options)]
+      (server/start-web-server! handler))
+    ;; run our initialization process
+    (init!)
+    ;; Ok, now block forever while Jetty does its thing
+    (when (config/config-bool :mb-jetty-join)
+      (.join (server/instance)))
+    (catch Throwable e
+      (log/error e "Metabase Initialization FAILED")
+      (System/exit 1))))
+
+(defn- run-cmd [cmd init-fn args]
+  ((requiring-resolve 'metabase.cmd.core/run-cmd) cmd init-fn args))
+
+;;; -------------------------------------------------- Tracing -------------------------------------------------------
+
+(defn- maybe-enable-tracing
+  []
+  (let [mb-trace-str (config/config-str :mb-ns-trace)]
+    (when (not-empty mb-trace-str)
+      (log/warn "WARNING: You have enabled namespace tracing, which could log sensitive information like db passwords.")
+      (doseq [namespace (map symbol (str/split mb-trace-str #",\s*"))]
+        ;; tracing namespaces are supplied by the user at runtime
+        #_{:clj-kondo/ignore [:metabase/modules]}
+        (try (require namespace)
+             (catch Throwable _
+               (throw (ex-info "A namespace you specified with MB_NS_TRACE could not be required" {:namespace namespace}))))
+        (trace/trace-ns namespace)))))
+
+;;; ------------------------------------------------ App Entry Point -------------------------------------------------
+
+(defn entrypoint
+  "Launch Metabase in standalone mode. (Main application entrypoint is [[metabase.core.bootstrap/-main]].)"
+  [& [cmd & args]]
+  (maybe-enable-tracing)
+  (if cmd
+    ;; run a command like `java --add-opens java.base/java.nio=ALL-UNNAMED -jar metabase.jar migrate release-locks` or
+    ;; `clojure -M:run migrate release-locks`
+    (run-cmd cmd init! args)
+    ;; with no command line args just start Metabase normally
+    (start-normally)))

@@ -1,0 +1,47 @@
+name: Release and Backport Status Check
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 7 * * 1-5' # every weekday at 8am/9am Central European Time
+
+jobs:
+  runners:
+    if: github.repository == 'metabase/metabase'
+    uses: ./.github/workflows/select-runners.yml
+    permissions:
+      contents: read
+    with:
+      workflow: release-status.yml
+
+  open-backport-reminder:
+    if: github.repository == 'metabase/metabase'
+    needs: runners
+    runs-on: ${{ fromJSON(needs.runners.outputs.map)['release-status - open-backport-reminder'] }}
+    timeout-minutes: 10
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        sparse-checkout: |
+          release
+          .github
+    - name: Prepare release scripts
+      uses: ./.github/actions/prepare-release-scripts
+    - name: Check backport status and post to Slack
+      uses: actions/github-script@v9
+      env:
+        SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+      with:
+        script: | # js
+          const { checkOpenBackports } = require('${{ github.workspace }}/release/dist/index.cjs');
+
+          if (!process.env.SLACK_BOT_TOKEN) {
+            throw new Error('SLACK_BOT_TOKEN is required');
+          }
+
+          const ossReleased = await checkOpenBackports({
+            github,
+            owner: context.repo.owner,
+            repo: context.repo.repo,
+            channelName: 'engineering-ci',
+          });

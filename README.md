@@ -1,0 +1,96 @@
+# RJ Metabase
+
+RJ Metabase is a standalone distribution of the Metabase analytics application.
+It includes the upstream source tree and seven Clojure libraries pinned in
+[the vendor manifest](vendor/MANIFEST.md).
+
+[![Standalone Verify](https://github.com/renoukhan39-bit/rj-metabase/actions/workflows/ci-standalone-verify.yml/badge.svg?branch=main)](https://github.com/renoukhan39-bit/rj-metabase/actions/workflows/ci-standalone-verify.yml)
+[![Lint](https://github.com/renoukhan39-bit/rj-metabase/actions/workflows/lint.yml/badge.svg?branch=main)](https://github.com/renoukhan39-bit/rj-metabase/actions/workflows/lint.yml)
+
+## Run from local source
+
+```sh
+git clone https://github.com/renoukhan39-bit/rj-metabase.git
+cd rj-metabase
+docker compose -f docker-compose.local.yml up -d --build
+```
+
+Open http://localhost:8080. Compose uses an H2 development database stored in a
+named volume. Set `RJ_METABASE_PORT` to change the published host port. To stop
+the container and keep the development database, run
+`docker compose -f docker-compose.local.yml down`.
+
+On Windows, use Docker Desktop with the WSL 2 backend and enable integration
+for your Linux distribution. Clone and run Compose in the distribution's Linux
+filesystem, then open the same localhost address from Windows.
+
+### Native development
+
+Use Temurin JDK 25.0.3+9, Clojure CLI 1.12.7.1681, Node.js 22.23.4, Bun 1.3.14,
+Git LFS and GNU gettext. From the project root, run:
+
+```sh
+CYPRESS_INSTALL_BINARY=0 bun install --frozen-lockfile
+clojure -X:deps prep
+bin/i18n/build-translation-resources
+bun run build
+MB_JETTY_HOST=127.0.0.1 MB_JETTY_PORT=8080 MB_DB_TYPE=h2 clojure -M:run
+```
+
+```sh
+curl -fsS http://localhost:8080/api/health
+curl -fsS http://localhost:8080/
+curl -fsS http://localhost:8080/api/session/properties
+```
+
+The build uses local source for the seven vendored libraries. Maven and npm
+packages, translations and other build tooling are downloaded from their
+configured registries or upstream release hosts.
+
+### Network behavior
+
+Anonymous usage tracking and update checks default to off. Opt in using
+`MB_ANON_TRACKING_ENABLED=true` or `MB_CHECK_FOR_UPDATES=true`. The update
+endpoint remains `static.metabase.com` when enabled. Optional upstream features
+can still contact Metabase services, including license checks, cloud and store
+links, SSO examples, embedded assets and documentation.
+
+## Key Features
+
+- [Set up in five minutes](https://www.metabase.com/docs/latest/getting-started/setting-up-metabase) (we're not kidding), or have us [host Metabase for you](https://www.metabase.com/cloud) so you don't even need to think about it.
+- Let anyone on your team [ask questions](https://www.metabase.com/docs/latest/questions/introduction) without knowing SQL.
+- Use the [SQL editor](https://www.metabase.com/docs/latest/questions/native-editor/writing-sql) for more complex queries.
+- Ask AI: [Metabot](https://www.metabase.com/docs/latest/ai/metabot) gives you answers you can trust, helps you write queries, and more. Or build your own [AI agent](https://www.metabase.com/docs/latest/ai/agent-api) to query your data.
+- Build handsome, interactive [dashboards](https://www.metabase.com/docs/latest/dashboards/introduction) with filters, auto-refresh, fullscreen, custom click behavior, and more.
+- Use [documents](https://www.metabase.com/docs/latest/documents/introduction) for long-form data analysis, and invite people to comment.
+- [Transform](https://www.metabase.com/docs/latest/data-modeling/transforms/transforms-overview) raw data into analytics-ready tables, track down broken dependencies, and define canonical metrics in Metabase's [Data Studio](https://www.metabase.com/docs/latest/data-modeling/data-studio).
+- Set up [alerts on your data](https://www.metabase.com/docs/latest/questions/alerts), or schedule [dashboard subscriptions](https://www.metabase.com/docs/latest/dashboards/subscriptions) to email, Slack, or even a webhook.
+- Curate content in a [Library](https://www.metabase.com/docs/latest/data-modeling/semantic-layer/library), and [version your work with Git](https://www.metabase.com/docs/latest/data-modeling/semantic-layer/remote-sync).
+- [Embed Metabase in your app](https://www.metabase.com/docs/latest/embedding/introduction), with components for charts, dashboards, data browser, AI chat, and more. You can even put [an entire Metabase](https://www.metabase.com/docs/latest/embedding/full-app-embedding) in your app.
+- Set granular [permissions](https://www.metabase.com/docs/latest/permissions/introduction) that work for both internal teams and embedded analytics, whether you co-locate your customer data, or give each customer their own database.
+- Dark mode, content translations, and way more stuff than we can list here.
+
+Take a [tour of Metabase](https://www.metabase.com/learn/metabase-basics/overview/tour-of-metabase).
+
+## Supported databases
+
+- [Officially supported databases](./docs/databases/connecting.md#connecting-to-supported-databases)
+- [Community drivers](./docs/developers-guide/community-drivers.md)
+
+## Documentation
+
+See the [upstream Metabase handbook](https://www.metabase.com/docs/latest/)
+and [developer guide](./docs/developers-guide/start.md).
+
+## Security Disclosure
+
+See [SECURITY.md](./SECURITY.md) for details.
+
+## License
+
+This repository contains the source code for both the Open Source edition of Metabase, released under the AGPL, as well as the [commercial editions of Metabase](https://www.metabase.com/pricing), which are released under the Metabase Commercial Software License.
+
+See [LICENSE.txt](./LICENSE.txt) for details.
+
+Unless otherwise noted, all files © 2026 Metabase, Inc.
+

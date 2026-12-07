@@ -1,0 +1,58 @@
+name: Linters
+
+on:
+  push:
+    branches:
+      - master
+  pull_request:
+
+jobs:
+  Check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4.1.7
+      - uses: ./.github/actions/setup
+        with:
+          cache-key: "check"
+      - run: clojure -M:check
+
+  Eastwood:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4.1.7
+      - uses: ./.github/actions/setup
+        with:
+          cache-key: "eastwood"
+      - run: clojure -X:dev:eastwood
+
+  Reflection-Warnings:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4.1.7
+      - uses: ./.github/actions/setup
+        with:
+          cache-key: "reflection-warnings"
+      - run: ./check-for-reflection-warnings.sh
+
+  Whitespace:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4.1.7
+      - uses: ./.github/actions/setup
+        with:
+          cache-key: "whitespace"
+      - run: clojure -T:whitespace-linter lint
+
+  Kondo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4.1.7
+      - uses: ./.github/actions/setup
+        with:
+          cache-key: "kondo"
+      - run: clojure -M:kondo

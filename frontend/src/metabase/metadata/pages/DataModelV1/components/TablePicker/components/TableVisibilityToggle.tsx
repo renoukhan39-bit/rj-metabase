@@ -1,0 +1,98 @@
+import type { MouseEvent } from "react";
+import { useLatest } from "react-use";
+import { t } from "ttag";
+
+import { useUpdateTableMutation } from "metabase/api";
+import { useMetadataToasts } from "metabase/common/hooks";
+import { ActionIcon, Icon, Tooltip } from "metabase/ui";
+import type { Table } from "metabase-types/api";
+
+interface Props {
+  className?: string;
+  table: Table;
+  onUpdate: () => void;
+}
+
+export function TableVisibilityToggle({ className, table, onUpdate }: Props) {
+  const [updateTable, { isLoading }] = useUpdateTableMutation();
+  const { sendErrorToast, sendSuccessToast, sendUndoToast } =
+    useMetadataToasts();
+  const isHidden = table.data_layer === "hidden";
+  const onUpdateRef = useLatest(onUpdate);
+
+  const hide = async () => {
+    const { error } = await updateTable({
+      id: table.id,
+      data_layer: "hidden",
+    });
+
+    onUpdateRef.current();
+
+    if (error) {
+      sendErrorToast(t`Failed to hide ${table.display_name}`);
+    } else {
+      sendSuccessToast(t`Hid ${table.display_name}`, async () => {
+        const { error } = await updateTable({
+          id: table.id,
+          data_layer: "internal",
+        });
+
+        onUpdateRef.current();
+        sendUndoToast(error);
+      });
+    }
+  };
+
+  const unhide = async () => {
+    const { error } = await updateTable({
+      id: table.id,
+      data_layer: "internal",
+    });
+
+    onUpdateRef.current();
+
+    if (error) {
+      sendErrorToast(t`Failed to unhide ${table.display_name}`);
+    } else {
+      sendSuccessToast(t`Unhid ${table.display_name}`, async () => {
+        const { error } = await updateTable({
+          id: table.id,
+          data_layer: "hidden",
+        });
+
+        onUpdateRef.current();
+        sendUndoToast(error);
+      });
+    }
+  };
+
+  const handleClick = (event: MouseEvent<HTMLButtonElement>) => {
+    event.stopPropagation();
+    event.preventDefault();
+
+    if (isHidden) {
+      unhide();
+    } else {
+      hide();
+    }
+  };
+
+  return (
+    <Tooltip
+      label={isHidden ? t`Unhide table` : t`Hide table`}
+      position="right"
+    >
+      <ActionIcon
+        variant="subtle"
+        aria-label={isHidden ? t`Unhide table` : t`Hide table`}
+        c={isHidden ? "text-secondary" : undefined}
+        className={className}
+        size="sm"
+        loading={isLoading}
+        onClick={handleClick}
+      >
+        <Icon name={isHidden ? "eye_crossed_out" : "eye"} />
+      </ActionIcon>
+    </Tooltip>
+  );
+}

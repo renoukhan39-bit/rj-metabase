@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+git lfs fsck
+python3 - <<'PY'
+import os
+import subprocess
+
+for entry in subprocess.check_output(["git", "ls-files", "--stage", "-z"]).split(b"\0"):
+    if not entry:
+        continue
+    metadata, path = entry.split(b"\t", 1)
+    if metadata.startswith(b"160000 ") or os.path.basename(path) == b".gitmodules":
+        raise SystemExit(f"Unexpected submodule: {os.fsdecode(path)}")
+    if not os.path.islink(path):
+        with open(path, "rb") as source:
+            if source.readline(100).rstrip() == b"version https://git-lfs.github.com/spec/v1":
+                raise SystemExit(f"Unresolved Git LFS pointer: {os.fsdecode(path)}")
+PY
+
+clojure -X:deps prep
+clojure -M bin/verify-standalone.clj
+docker compose -f docker-compose.local.yml config --quiet

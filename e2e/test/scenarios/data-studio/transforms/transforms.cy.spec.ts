@@ -1,0 +1,3270 @@
+import dedent from "ts-dedent";
+
+import { USER_GROUPS, WRITABLE_DB_ID } from "e2e/support/cypress_data";
+import {
+  ALL_USERS_GROUP_ID,
+  NORMAL_USER_ID,
+} from "e2e/support/cypress_sample_instance_data";
+import type {
+  CardType,
+  CollectionId,
+  PythonTransformTableAliases,
+  TransformSourceCheckpointStrategy,
+  TransformTagId,
+} from "metabase-types/api";
+import { createMockSearchResult } from "metabase-types/api/mocks";
+import { DataPermissionValue } from "metabase-types/api/permissions";
+
+const { H } = cy;
+
+const DB_NAME = "Writable Postgres12";
+const SOURCE_TABLE = "Animals";
+const TARGET_TABLE = "transform_table";
+const TARGET_TABLE_2 = "transform_table_2";
+const TARGET_SCHEMA = "Schema A";
+const TARGET_SCHEMA_2 = "Schema B";
+const CUSTOM_SCHEMA = "custom_schema";
+const TRANSFORM_DETAIL_TIMEOUT = 10_000;
+// Python runs asynchronously move data through S3 and an external runner before importing the result.
+const PYTHON_TRANSFORM_RUN_TIMEOUT = 20_000;
+
+describe("scenarios > admin > transforms", { tags: ["@external"] }, () => {
+  beforeEach(() => {
+    H.restore("postgres-writable");
+    H.resetTestTable({ type: "postgres", table: "many_schemas" });
+    H.resetSnowplow();
+    cy.signInAsAdmin();
+    H.activateToken("pro-self-hosted");
+    H.updateSetting("transforms-enabled", true);
+    H.resyncDatabase({ dbId: WRITABLE_DB_ID, tableName: SOURCE_TABLE });
+
+    cy.intercept("PUT", "/api/field/*").as("updateField");
+    cy.intercept("POST", "/api/transform").as("createTransform");
+    cy.intercept("PUT", "/api/transform/*").as("updateTransform");
+    cy.intercept("DELETE", "/api/transform/*").as("deleteTransform");
+    cy.intercept("DELETE", "/api/transform/*/table").as("deleteTransformTable");
+    cy.intercept("POST", "/api/transform-tag").as("createTag");
+    cy.intercept("PUT", "/api/transform-tag/*").as("updateTag");
+    cy.intercept("DELETE", "/api/transform-tag/*").as("deleteTag");
+  });
+
+  afterEach(() => {
+    H.expectNoBadSnowplowEvents();
+  });
+
+  describe("creation", () => {
+    it("should be able to create and run an mbql transform", () => {
+      cy.log("create a new transform");
+      visitTransformListPage();
+      cy.button("Create a transform").click();
+      H.popover().findByText("Query builder").click();
+
+      H.expectUnstructuredSnowplowEvent({
+        event: "transform_create",
+        event_detail: "query",
+      });
+
+      H.miniPicker().within(() => {
+        cy.findByText(DB_NAME).click();
+        cy.findByText(TARGET_SCHEMA).click();
+        cy.findByText(SOURCE_TABLE).click();
+      });
+      getQueryEditor().button("Save").click();
+      H.modal().within(() => {
+        cy.findByLabelText("Name").clear().type("MBQL");
+
+        cy.log("should auto-populate table name based on transform name...");
+        cy.findByLabelText("Table name").should("have.value", "mbql");
+        cy.findByLabelText("Table name").clear().type(TARGET_TABLE);
+
+        cy.log("...unless user has manually modified the table name");
+        cy.findByLabelText("Name").type(" transform");
+        cy.findByLabelText("Table name").should("have.value", TARGET_TABLE);
+
+        cy.log("should not allow to overwrite an existing table");
+        cy.findByLabelText("Table name").clear().type(SOURCE_TABLE);
+        cy.button("Save").click();
+        cy.wait("@createTransform");
+        cy.findByText("A table with that name already exists.").should(
+          "be.visible",
+        );
+        cy.findByLabelText("Table name").clear().type(TARGET_TABLE);
+
+        // The submit button shows "Failed" for a few seconds after the rejected save.
+        cy.get("button[type=submit]").click();
+        cy.wait("@createTransform");
+      });
+
+      cy.log("the target table does not exist before the first run");
+      H.DataStudio.Transforms.settingsTab().click();
+      getSchemaLink()
+        .should("have.text", TARGET_SCHEMA)
+        .should("have.attr", "aria-disabled", "false");
+      getTableLink({ isActive: false })
+        .should("have.text", TARGET_TABLE)
+        .should("have.attr", "aria-disabled", "true");
+
+      cy.log("run the transform and make sure its table can be queried");
+      H.DataStudio.Transforms.runTab().click();
+      H.runTransformFromUiAndWaitForStatus("succeeded");
+      H.expectUnstructuredSnowplowEvent({
+        event: "transform_trigger_manual_run",
+      });
+
+      H.DataStudio.Transforms.settingsTab().click();
+      getSchemaLink().should("have.attr", "aria-disabled", "false");
+      getTableLink().should("have.attr", "aria-disabled", "false").click();
+      H.queryBuilderHeader().findByText("Transform Table").should("be.visible");
+      H.assertQueryBuilderRowCount(3);
+      H.expectUnstructuredSnowplowEvent({
+        event: "transform_created",
+      });
+
+      cy.log("the SQL preview has no absolute-max-results LIMIT");
+      cy.go("back");
+      H.DataStudio.Transforms.definitionTab().click();
+      H.DataStudio.Transforms.clickEditDefinition();
+      cy.url().should("include", "/edit");
+      getQueryEditor().findByLabelText("View SQL").click();
+      H.sidebar().should("be.visible");
+      H.NativeEditor.value()
+        .should("contain", "FROM")
+        .and("not.match", /\bLIMIT\b/i);
+    });
+
+    it("should be able to create and run a SQL transform", () => {
+      cy.log("create a new transform");
+      visitTransformListPage();
+      cy.button("Create a transform").click();
+      H.popover().findByText("SQL query").click();
+      H.expectUnstructuredSnowplowEvent({
+        event: "transform_create",
+        event_detail: "native",
+      });
+
+      H.popover().findByText(DB_NAME).click();
+      H.NativeEditor.type(`SELECT * FROM "${TARGET_SCHEMA}"."${SOURCE_TABLE}"`);
+      getQueryEditor().button("Save").click();
+      H.modal().within(() => {
+        cy.findByLabelText("Name").clear().type("SQL transform");
+        cy.findByLabelText("Table name").type(TARGET_TABLE);
+        cy.button("Save").click();
+        cy.wait("@createTransform");
+      });
+      H.expectUnstructuredSnowplowEvent({
+        event: "transform_created",
+      });
+
+      cy.log("run the transform and make sure its table can be queried");
+      H.DataStudio.Transforms.runTab().click();
+      H.runTransformFromUiAndWaitForStatus("succeeded");
+      H.expectUnstructuredSnowplowEvent({
+        event: "transform_trigger_manual_run",
+      });
+
+      H.DataStudio.Transforms.settingsTab().click();
+      getTableLink().click();
+      H.queryBuilderHeader().findByText(DB_NAME).should("be.visible");
+      H.assertQueryBuilderRowCount(3);
+    });
+
+    it(
+      "should be possible to create and run a Python transform",
+      { tags: ["@python"] },
+      () => {
+        H.setPythonRunnerSettings();
+        cy.log("create a new transform");
+        visitTransformListPage();
+        cy.button("Create a transform").click();
+        H.popover().findByText("Python script").click();
+        H.expectUnstructuredSnowplowEvent({
+          event: "transform_create",
+          event_detail: "python",
+        });
+
+        cy.findByTestId("python-transform-top-bar")
+          .findByText("Writable Postgres12")
+          .click();
+
+        cy.log("Unsupported databases should be disabled");
+        H.popover()
+          .findByRole("option", { name: "Sample Database" })
+          .should("have.attr", "aria-disabled", "true");
+
+        cy.log("Select database");
+        H.popover().findByText(DB_NAME).click();
+
+        cy.log("open the editor search panel with Cmd/Ctrl+F (metabase#73290)");
+        H.PythonEditor.focus();
+        cy.realPress([H.metaKey, "f"]);
+        cy.findByTestId("python-editor")
+          .find(".cm-panels")
+          .should("be.visible");
+
+        getPythonDataPicker()
+          .findByRole("button", { name: "Select a table…" })
+          .click();
+
+        cy.log(
+          "the editor search panel must not paint over the modal (metabase#73290)",
+        );
+        H.entityPickerModal().should("be.visible");
+        cy.findByTestId("python-editor")
+          .find(".cm-panels")
+          .should("not.be.visible");
+
+        H.entityPickerModal().findByText("Animals").click();
+
+        getPythonDataPicker().within(() => {
+          cy.findByText("Writable Postgres12 / Schema A").should("be.visible");
+          cy.findByText("Animals").should("be.visible");
+          cy.findByPlaceholderText("Enter alias").should(
+            "have.value",
+            "animals",
+          );
+          cy.findByPlaceholderText("Enter alias")
+            .clear()
+            .type("foo bar")
+            .blur();
+          cy.findByPlaceholderText("Enter alias").should(
+            "have.value",
+            "foo_bar",
+          );
+        });
+
+        H.PythonEditor.value()
+          .should("contain", "def transform(foo_bar):")
+          .should(
+            "contain",
+            'foo_bar: DataFrame containing the data from the "Writable Postgres12.Schema A.Animals" table',
+          );
+
+        getPythonDataPicker().within(() => {
+          cy.findByText("Add a table").click();
+          cy.button("Select a table…").click();
+        });
+
+        H.entityPickerModal().within(() => {
+          cy.log("Selecting the same table should not be possible");
+          cy.findByText("Animals")
+            .parent()
+            .parent()
+            .parent()
+            .should("have.attr", "data-disabled", "true");
+
+          cy.findByText("Schema B").click();
+          cy.findByText("Animals").click();
+        });
+
+        getPythonDataPicker().within(() => {
+          cy.icon("refresh").click();
+          cy.findAllByPlaceholderText("Enter alias")
+            .first()
+            .should("have.value", "animals_1")
+            .clear()
+            .type("foo bar")
+            .blur()
+            .should("have.value", "foo_bar");
+          cy.findAllByPlaceholderText("Enter alias")
+            .eq(1)
+            .should("have.value", "animals")
+            .clear()
+            .type("foo bar")
+            .blur()
+            .should("have.value", "foo_bar_1");
+        });
+
+        getQueryEditor().button("Save").click();
+
+        H.modal().within(() => {
+          cy.findByLabelText("Name").clear().type("Python transform");
+          cy.findByLabelText("Table name").clear().type("python_transform");
+          cy.button("Save").click();
+        });
+
+        H.expectUnstructuredSnowplowEvent({
+          event: "transform_created",
+        });
+
+        cy.log("run the transform and make sure its table can be queried");
+        H.DataStudio.Transforms.runTab().click();
+        H.runTransformFromUiAndWaitForStatus("succeeded");
+        H.expectUnstructuredSnowplowEvent({
+          event: "transform_trigger_manual_run",
+        });
+        H.DataStudio.Runs.content().should(
+          "contain",
+          "Executing Python transform",
+        );
+
+        H.DataStudio.Transforms.settingsTab().click();
+        getTableLink().click();
+        H.queryBuilderHeader().findByText(DB_NAME).should("be.visible");
+        H.assertQueryBuilderRowCount(1);
+      },
+    );
+
+    it("should be able to create and run a transform from a question or a model", () => {
+      function testCardSource({ type }: { type: CardType }) {
+        H.resetSnowplow();
+
+        cy.log("create a query in the target database");
+        H.getTableId({ name: SOURCE_TABLE, databaseId: WRITABLE_DB_ID }).then(
+          (tableId) =>
+            H.createQuestion({
+              name: `Test ${type}`,
+              type,
+              database: WRITABLE_DB_ID,
+              query: {
+                "source-table": tableId,
+              },
+            }),
+        );
+
+        cy.log("create a new transform");
+        visitTransformListPage();
+        cy.button("Create a transform").click();
+        H.popover().findByText("Copy of a saved question").click();
+        H.expectUnstructuredSnowplowEvent({
+          event: "transform_create",
+          event_detail: "saved-question",
+        });
+
+        H.pickEntity({ path: ["Our analytics", `Test ${type}`], select: true });
+
+        getQueryEditor().button("Save").click();
+        H.modal().within(() => {
+          cy.findByLabelText("Name").clear().type(`${type} transform`);
+          cy.findByLabelText("Table name").type(`${type}_transform`);
+          cy.button("Save").click();
+          cy.wait("@createTransform");
+        });
+
+        H.expectUnstructuredSnowplowEvent({
+          event: "transform_created",
+        });
+
+        cy.log("run the transform and make sure its table can be queried");
+        H.DataStudio.Transforms.runTab().click();
+        H.runTransformFromUiAndWaitForStatus("succeeded");
+        H.expectUnstructuredSnowplowEvent({
+          event: "transform_trigger_manual_run",
+        });
+
+        H.DataStudio.Transforms.settingsTab().click();
+        getTableLink().click();
+        H.queryBuilderHeader().findByText(DB_NAME).should("be.visible");
+        H.assertQueryBuilderRowCount(3);
+      }
+
+      testCardSource({ type: "question" });
+      testCardSource({ type: "model" });
+    });
+
+    it("should be possible to convert an MBQL transform to a SQL transform", () => {
+      const EXPECTED_QUERY = `SELECT
+  "Schema A"."Animals"."name" AS "name",
+  "Schema A"."Animals"."score" AS "score"
+FROM
+  "Schema A"."Animals"
+LIMIT
+  5`;
+
+      createMbqlTransform({ visitTransform: true });
+      H.DataStudio.Transforms.clickEditDefinition();
+      cy.url().should("include", "/edit");
+
+      getQueryEditor().findByLabelText("View SQL").click();
+      H.sidebar().should("be.visible");
+      H.NativeEditor.value().should("eq", EXPECTED_QUERY);
+
+      H.sidebar().findByText("Convert this transform to SQL").click();
+      H.sidebar().should("be.visible");
+
+      H.NativeEditor.value().should("eq", EXPECTED_QUERY);
+      getQueryEditor().button("Save").click();
+      cy.wait("@updateTransform");
+      // Saving returns to read-only view mode; the "Run" tab only exists there,
+      // so wait for the navigation off /edit before clicking it.
+      cy.url().should("not.include", "/edit");
+      H.NativeEditor.value().should("eq", EXPECTED_QUERY);
+
+      cy.log("run the transform and make sure its table can be queried");
+      H.DataStudio.Transforms.runTab().click();
+      H.runTransformFromUiAndWaitForStatus("succeeded");
+      H.expectUnstructuredSnowplowEvent({
+        event: "transform_trigger_manual_run",
+      });
+
+      H.DataStudio.Transforms.settingsTab().click();
+      getTableLink().click();
+      H.queryBuilderHeader().findByText(DB_NAME).should("be.visible");
+      H.assertQueryBuilderRowCount(3);
+    });
+
+    it("should be able to create a new schema when saving a transform", () => {
+      visitTransformListPage();
+      cy.button("Create a transform").click();
+      H.popover().findByText("Query builder").click();
+
+      H.miniPicker().within(() => {
+        cy.findByText(DB_NAME).click();
+        cy.findByText(TARGET_SCHEMA).click();
+        cy.findByText(SOURCE_TABLE).click();
+      });
+      getQueryEditor().button("Save").click();
+      H.modal().within(() => {
+        cy.findByLabelText("Name").clear().type("MBQL transform");
+        cy.findByLabelText("Table name").clear().type(TARGET_TABLE);
+        cy.findByLabelText("Schema").clear().type(CUSTOM_SCHEMA);
+      });
+      H.popover().findByText("Create new schema").click();
+      H.modal().within(() => {
+        cy.button("Save").click();
+        cy.wait("@createTransform");
+      });
+
+      H.DataStudio.Transforms.settingsTab().click();
+      getSchemaLink()
+        .should("have.text", CUSTOM_SCHEMA)
+        .should("have.attr", "aria-disabled", "true")
+        .realHover();
+      H.tooltip()
+        .should("be.visible")
+        .should(
+          "have.text",
+          "This schema will be created when the transform runs",
+        );
+      getTableLink({ isActive: false })
+        .should("have.text", TARGET_TABLE)
+        .should("have.attr", "aria-disabled", "true");
+
+      cy.log("run the transform and verify the table");
+      H.DataStudio.Transforms.runTab().click();
+      H.runTransformFromUiAndWaitForStatus("succeeded");
+
+      H.DataStudio.Transforms.settingsTab().click();
+      getSchemaLink()
+        .should("have.text", CUSTOM_SCHEMA)
+        .should("have.attr", "aria-disabled", "false")
+        .realHover();
+      getTableLink().click();
+      H.queryBuilderHeader().findByText(CUSTOM_SCHEMA).should("be.visible");
+      H.assertQueryBuilderRowCount(3);
+    });
+
+    it("should not be possible to pick a metric as the source of an MBQL transform", () => {
+      H.getTableId({ name: "Animals", databaseId: WRITABLE_DB_ID }).then(
+        (tableId) => {
+          H.createQuestion({
+            name: "Animal Metric",
+            type: "metric",
+            database: WRITABLE_DB_ID,
+            query: {
+              "source-table": tableId,
+              aggregation: [["count"]],
+            },
+          });
+        },
+      );
+
+      visitTransformListPage();
+      cy.button("Create a transform").click();
+      H.popover().findByText("Query builder").click();
+      H.miniPickerBrowseAll().click();
+
+      cy.log(
+        "metrics are disabled because collection items carry no database_id for them",
+      );
+      H.entityPickerModal().within(() => {
+        cy.findByText("Our analytics").click();
+        cy.findAllByTestId("picker-item")
+          .contains("Animal Metric")
+          .should("have.attr", "data-disabled", "true");
+      });
+    });
+  });
+
+  describe("tags", () => {
+    it("should update tags on all transforms when deleting them from another transform", () => {
+      createMbqlTransform({ name: "Transform B" });
+      createMbqlTransform({
+        name: "Transform A",
+        visitTransform: true,
+      });
+
+      cy.log("Add new tag to transform A");
+      H.DataStudio.Transforms.runTab().click();
+      getTagsInput().type("New tag");
+      H.popover().findByText("New tag").click();
+      cy.wait("@createTag");
+      H.undoToast().should("contain.text", "Transform tags updated");
+      assertOptionSelected("New tag");
+
+      cy.log("Navigate to transform B");
+      H.DataStudio.nav()
+        .findByRole("link", { name: "Data transformation" })
+        .click();
+      cy.findByRole("treegrid").findByText("Transform B").click();
+
+      cy.log("Remove the new tag from transform B");
+      H.DataStudio.Transforms.runTab().click();
+      getTagsInput().click();
+      H.popover()
+        .findByText("New tag")
+        .parent()
+        .findByLabelText("Delete tag")
+        .click({ force: true });
+      H.modal().within(() => {
+        cy.button("Delete tag").click();
+        cy.wait("@deleteTag");
+      });
+
+      cy.log("Navigate to transform A");
+      getTransformsNavLink().click();
+      cy.findByRole("treegrid").findByText("Transform A").click();
+
+      cy.log("The tag should be gone");
+      H.DataStudio.Transforms.runTab().click();
+      getTagsInput().should("be.visible");
+      assertOptionNotSelected("New tag");
+    });
+  });
+
+  describe("targets", () => {
+    it("should be able to change the target before running a transform", () => {
+      cy.log("create but do not run the transform");
+      createMbqlTransform({ visitTransform: true });
+
+      cy.log("modify the transform before running");
+      H.DataStudio.Transforms.settingsTab().click();
+      getTransformsTargetContent().button("Change target").click();
+      H.modal().within(() => {
+        cy.findByLabelText("New table name").should("have.value", TARGET_TABLE);
+        cy.findByLabelText("Schema").should("have.value", TARGET_SCHEMA);
+
+        cy.log("the target can't be one of the source tables");
+        cy.findByLabelText("New table name").clear().type(SOURCE_TABLE);
+        cy.button("Change target").click();
+        cy.wait("@updateTransform")
+          .its("response.statusCode")
+          .should("eq", 400);
+        cy.findByText(/Cyclic transform definitions detected/).should(
+          "be.visible",
+        );
+        cy.button("Cancel").click();
+      });
+      H.modal().should("not.exist");
+
+      getTransformsTargetContent().button("Change target").click();
+      H.modal().within(() => {
+        cy.findByLabelText("New table name").clear().type(TARGET_TABLE_2);
+        cy.findByLabelText("Schema").click();
+      });
+      H.popover().findByText(TARGET_SCHEMA_2).click();
+      H.modal().within(() => {
+        cy.button("Change target").click();
+        cy.wait("@updateTransform");
+      });
+      getSchemaLink()
+        .should("have.text", TARGET_SCHEMA_2)
+        .should("have.attr", "aria-disabled", "false");
+      getTableLink({ isActive: false })
+        .should("have.text", TARGET_TABLE_2)
+        .should("have.attr", "aria-disabled", "true");
+
+      cy.log("run the transform and verify the table");
+      H.DataStudio.Transforms.runTab().click();
+      H.runTransformFromUiAndWaitForStatus("succeeded");
+
+      H.DataStudio.Transforms.settingsTab().click();
+      getSchemaLink()
+        .should("have.text", TARGET_SCHEMA_2)
+        .should("have.attr", "aria-disabled", "false");
+      getTableLink()
+        .should("have.text", TARGET_TABLE_2)
+        .should("have.attr", "aria-disabled", "false")
+        .click();
+      H.queryBuilderHeader().findByText(TARGET_SCHEMA_2).should("be.visible");
+      H.assertQueryBuilderRowCount(3);
+    });
+
+    it("should be able to change the target after running a transform and keep the old target", () => {
+      cy.log("create and run a transform");
+      createMbqlTransform({ visitTransform: true });
+      H.DataStudio.Transforms.runTab().click();
+      H.runTransformFromUiAndWaitForStatus("succeeded");
+
+      cy.log("modify the transform after running");
+      H.DataStudio.Transforms.settingsTab().click();
+      getTransformsTargetContent().button("Change target").click();
+      H.modal().within(() => {
+        cy.findByLabelText("New table name").should("have.value", TARGET_TABLE);
+        cy.findByLabelText("Schema").should("have.value", TARGET_SCHEMA);
+        cy.findByLabelText("Keep transform_table").should("be.checked");
+        cy.findByLabelText("New table name").clear().type(TARGET_TABLE_2);
+        cy.button("Change target").click();
+        cy.wait("@updateTransform");
+      });
+      getSchemaLink()
+        .should("have.text", TARGET_SCHEMA)
+        .should("have.attr", "aria-disabled", "false");
+      getTableLink({ isActive: false })
+        .should("have.text", TARGET_TABLE_2)
+        .should("have.attr", "aria-disabled", "true");
+
+      cy.log("run the transform and verify the new table");
+      H.DataStudio.Transforms.runTab().click();
+      H.runTransformFromUiAndWaitForStatus("succeeded");
+
+      H.DataStudio.Transforms.settingsTab().click();
+      getSchemaLink()
+        .should("have.text", TARGET_SCHEMA)
+        .should("have.attr", "aria-disabled", "false");
+      getTableLink()
+        .should("have.text", TARGET_TABLE_2)
+        .should("have.attr", "aria-disabled", "false")
+        .click();
+      H.queryBuilderHeader()
+        .findByText("Transform Table 2")
+        .should("be.visible");
+      H.assertQueryBuilderRowCount(3);
+
+      cy.log("verify that the original question still works");
+      visitTableQuestion();
+      H.assertQueryBuilderRowCount(3);
+    });
+
+    it("should be able to change the target after running a transform and delete the old target", () => {
+      cy.log("create and run a transform");
+      createMbqlTransform({ visitTransform: true });
+      H.DataStudio.Transforms.runTab().click();
+      H.runTransformFromUiAndWaitForStatus("succeeded");
+
+      cy.log("modify the transform after running");
+      H.DataStudio.Transforms.settingsTab().click();
+      getTransformsTargetContent().button("Change target").click();
+      H.modal().within(() => {
+        cy.findByLabelText("New table name").should("have.value", TARGET_TABLE);
+        cy.findByLabelText("Schema").should("have.value", TARGET_SCHEMA);
+        cy.findByLabelText("New table name").clear().type(TARGET_TABLE_2);
+        cy.findByLabelText("Delete transform_table").click();
+        cy.button("Change target and delete old table").click();
+        cy.wait("@deleteTransformTable");
+        cy.wait("@updateTransform");
+      });
+      getSchemaLink()
+        .should("have.text", TARGET_SCHEMA)
+        .should("have.attr", "aria-disabled", "false");
+      getTableLink({ isActive: false })
+        .should("have.text", TARGET_TABLE_2)
+        .should("have.attr", "aria-disabled", "true");
+
+      cy.log("run the transform and verify the new table");
+      H.DataStudio.Transforms.runTab().click();
+      H.runTransformFromUiAndWaitForStatus("succeeded");
+
+      H.DataStudio.Transforms.settingsTab().click();
+      getSchemaLink()
+        .should("have.text", TARGET_SCHEMA)
+        .should("have.attr", "aria-disabled", "false");
+      getTableLink()
+        .should("have.text", TARGET_TABLE_2)
+        .should("have.attr", "aria-disabled", "false")
+        .click();
+      H.queryBuilderHeader()
+        .findByText("Transform Table 2")
+        .should("be.visible");
+      H.assertQueryBuilderRowCount(3);
+
+      cy.log("verify that the original question does not work");
+      visitTableQuestion();
+      assertTableDoesNotExistError();
+    });
+
+    it("should be able to delete the target and restore the same target back", () => {
+      cy.log("create and run a transform");
+      createMbqlTransform({ visitTransform: true });
+      H.DataStudio.Transforms.runTab().click();
+      H.runTransformFromUiAndWaitForStatus("succeeded");
+
+      cy.log("delete the old target without creating the new one");
+      H.DataStudio.Transforms.settingsTab().click();
+      getTransformsTargetContent().button("Change target").click();
+      H.modal().within(() => {
+        cy.findByLabelText("New table name").clear().type(TARGET_TABLE_2);
+        cy.findByLabelText("Delete transform_table").click();
+        cy.button("Change target and delete old table").click();
+        cy.wait("@deleteTransformTable");
+        cy.wait("@updateTransform");
+      });
+
+      cy.log("change the target back to the original one");
+      getTransformsTargetContent().button("Change target").click();
+      H.modal().within(() => {
+        cy.findByLabelText("New table name").clear().type(TARGET_TABLE);
+        cy.button("Change target").click();
+        cy.wait("@updateTransform");
+      });
+
+      cy.log("run the transform to re-create the original target");
+      H.DataStudio.Transforms.runTab().click();
+      H.runTransformFromUiAndWaitForStatus("succeeded");
+
+      cy.log("verify the target is available");
+      H.DataStudio.Transforms.settingsTab().click();
+      getTableLink().click();
+      H.queryBuilderHeader().findByText("Transform Table").should("be.visible");
+      H.assertQueryBuilderRowCount(3);
+    });
+  });
+
+  describe("metadata", () => {
+    it("should be able to see the target database and schema and edit table metadata after table creation", () => {
+      cy.log("before table creation");
+      createMbqlTransform({ visitTransform: true });
+      H.DataStudio.Transforms.settingsTab().click();
+      getTransformsTargetContent().button("Change target").should("be.visible");
+      getTransformsTargetContent()
+        .findByText("Edit this table's metadata")
+        .should("not.exist");
+
+      getSchemaLink().should("have.text", TARGET_SCHEMA);
+      getSchemaLink().click();
+      H.main().within(() => {
+        cy.findByText("Animals").should("be.visible");
+        cy.findByText("Transform Table").should("not.exist");
+      });
+      cy.go("back");
+
+      getDatabaseLink().should("have.text", DB_NAME);
+      getDatabaseLink().click();
+      H.main().within(() => {
+        cy.findByText(TARGET_SCHEMA).should("be.visible");
+        cy.findByText(TARGET_SCHEMA_2).should("be.visible");
+      });
+      cy.go("back");
+
+      cy.log("after table creation");
+      H.DataStudio.Transforms.runTab().click();
+      H.runTransformFromUiAndWaitForStatus("succeeded");
+      H.DataStudio.Transforms.settingsTab().click();
+      getSchemaLink().click();
+      H.main().within(() => {
+        cy.findByText("Animals").should("be.visible");
+        cy.findByText("Transform Table").should("be.visible");
+      });
+      cy.go("back");
+
+      getDatabaseLink().click();
+      H.main().within(() => {
+        cy.findByText(TARGET_SCHEMA).should("be.visible");
+        cy.findByText(TARGET_SCHEMA_2).should("be.visible");
+      });
+      cy.go("back");
+
+      cy.log("edit table metadata");
+      getTransformsTargetContent()
+        .findByText("Edit this table's metadata")
+        .click();
+      H.DataModel.TableSection.clickFieldsTab();
+      H.DataModel.TableSection.clickField("Name");
+      H.DataModel.FieldSection.getNameInput().clear().type("New name").blur();
+      cy.wait("@updateField");
+
+      cy.log("verify query metadata");
+      cy.go("back");
+      cy.go("back");
+      cy.go("back");
+      getTableLink().click();
+      H.assertTableData({ columns: ["New name", "Score"] });
+    });
+  });
+
+  describe("queries", () => {
+    it("should be able to update a MBQL query", () => {
+      cy.log("create a new transform");
+      createMbqlTransform({ visitTransform: true });
+
+      cy.log("the query is read-only before edit mode");
+      H.getNotebookStep("data")
+        .findByText("Animals")
+        .closest("button")
+        .should("be.disabled");
+      H.DataStudio.Transforms.getEditDefinitionLink().should(
+        "have.attr",
+        "href",
+        "/data-studio/transforms/1/edit",
+      );
+
+      cy.log("visit edit mode");
+      H.DataStudio.Transforms.clickEditDefinition();
+      cy.url().should("include", "/edit");
+
+      cy.log("update the query");
+      H.getNotebookStep("data").button("Filter").click();
+      H.popover().within(() => {
+        cy.findByText("Name").click();
+        cy.findByText("Duck").click();
+        cy.button("Add filter").click();
+      });
+
+      getQueryEditor().button("Save").click();
+      cy.wait("@updateTransform");
+
+      cy.log("run the transform and make sure the query has changed");
+      H.DataStudio.Transforms.runTab().click();
+      H.runTransformFromUiAndWaitForStatus("succeeded");
+
+      H.DataStudio.Transforms.settingsTab().click();
+      getTableLink().click();
+      H.queryBuilderHeader().findByText(DB_NAME).should("be.visible");
+      H.assertQueryBuilderRowCount(1);
+    });
+
+    it("should be able to update a SQL query", () => {
+      cy.log("create a new transform");
+      createSqlTransform({
+        sourceQuery: `SELECT * FROM "${TARGET_SCHEMA}"."${SOURCE_TABLE}"`,
+        visitTransform: true,
+      });
+
+      cy.log("the query is read-only before edit mode");
+      H.NativeEditor.get().should("have.attr", "contenteditable", "false");
+      H.NativeEditor.get().should("have.attr", "aria-readonly", "true");
+      H.DataStudio.Transforms.getEditDefinitionLink().should(
+        "have.attr",
+        "href",
+        "/data-studio/transforms/1/edit",
+      );
+
+      cy.log("visit edit mode");
+      H.DataStudio.Transforms.clickEditDefinition();
+      cy.url().should("include", "/edit");
+
+      cy.log("update the query");
+      H.NativeEditor.type(" WHERE name = 'Duck'");
+      getQueryEditor().button("Save").click();
+      cy.wait("@updateTransform");
+
+      cy.log("run the transform and make sure the query has changed");
+      H.DataStudio.Transforms.runTab().click();
+      H.runTransformFromUiAndWaitForStatus("succeeded");
+      H.DataStudio.Transforms.settingsTab().click();
+      getTableLink().click();
+      H.queryBuilderHeader().findByText(DB_NAME).should("be.visible");
+      H.assertQueryBuilderRowCount(1);
+    });
+
+    it(
+      "should be able to view and update a Python query",
+      { tags: ["@python"] },
+      () => {
+        H.setPythonRunnerSettings();
+        cy.log("create a new transform");
+        H.getTableId({ name: "Animals", databaseId: WRITABLE_DB_ID }).then(
+          (id) => {
+            createPythonTransform({
+              body: dedent`
+          import pandas as pd
+
+          def transform(foo):
+            return pd.DataFrame([{"foo": 42 }])
+        `,
+              sourceTables: pythonSourceTables("foo", id),
+              visitTransform: true,
+            });
+          },
+        );
+
+        cy.log("should be in read-only mode by default");
+        H.DataStudio.Transforms.getEditDefinitionLink().should(
+          "have.attr",
+          "href",
+          "/data-studio/transforms/1/edit",
+        );
+
+        cy.log("sidebar should be hidden in read-only mode");
+        cy.findByTestId("python-data-picker").should("not.exist");
+
+        cy.log("results panel should be hidden in read-only mode");
+        H.DataStudio.Transforms.pythonResults().should("not.exist");
+
+        cy.log("click Edit definition to enter edit mode");
+        H.DataStudio.Transforms.clickEditDefinition();
+        cy.url().should("include", "/edit");
+
+        cy.log("sidebar should be visible in edit mode");
+        cy.findByTestId("python-data-picker").should("be.visible");
+
+        cy.log("results panel should be visible in edit mode");
+        H.DataStudio.Transforms.pythonResults().should("be.visible");
+
+        cy.log("Edit definition button should be hidden in edit mode");
+        H.DataStudio.Transforms.editDefinitionButton().should("not.exist");
+
+        cy.log("update the query");
+        H.PythonEditor.type("{backspace}{backspace}{backspace} + 10 }])");
+        getQueryEditor().button("Save").click();
+        cy.wait("@updateTransform");
+
+        cy.log("should return to read-only mode after save");
+        cy.url().should("not.include", "/edit");
+        H.DataStudio.Transforms.editDefinitionButton().should("be.visible");
+        cy.findByTestId("python-data-picker").should("not.exist");
+        H.DataStudio.Transforms.pythonResults().should("not.exist");
+
+        cy.log("run the transform and make sure the query has changed");
+        H.DataStudio.Transforms.runTab().click();
+        H.runTransformFromUiAndWaitForStatus("succeeded");
+        H.DataStudio.Transforms.settingsTab().click();
+        getTableLink().click();
+        H.queryBuilderHeader().findByText(DB_NAME).should("be.visible");
+        H.assertQueryBuilderRowCount(1);
+        cy.findByTestId("scalar-value").should("have.text", "52");
+      },
+    );
+  });
+
+  describe("deletion", () => {
+    it("should be able to delete a transform before and after creating the table", () => {
+      cy.log("create a transform without running");
+      createMbqlTransform();
+      visitTransformListPage();
+      getTransformsList()
+        .findByText("MBQL transform")
+        .should("be.visible")
+        .click();
+
+      cy.log("delete the transform");
+      H.DataStudio.Transforms.header().icon("ellipsis").click();
+      H.popover().findByText("Delete").click();
+      H.modal().within(() => {
+        cy.button("Delete transform").should("be.visible");
+        cy.findByLabelText("Delete the transform only").should("not.exist");
+        cy.findByLabelText("Delete the transform and the table").should(
+          "not.exist",
+        );
+        cy.button("Delete transform").click();
+        cy.wait("@deleteTransform");
+      });
+      getTransformsNavLink().click();
+      getTransformsList().should("be.visible");
+      getTransformsList().findByText("MBQL transform").should("not.exist");
+
+      cy.log("create a transform and the table");
+      createMbqlTransform({ visitTransform: true });
+      H.DataStudio.Transforms.runTab().click();
+      H.runTransformFromUiAndWaitForStatus("succeeded");
+      H.DataStudio.Transforms.settingsTab().click();
+      getTableLink().should("have.attr", "aria-disabled", "false");
+
+      cy.log("delete the transform but keep the table");
+      H.DataStudio.Transforms.header().icon("ellipsis").click();
+      H.popover().findByText("Delete").click();
+      H.modal().within(() => {
+        cy.findByLabelText("Delete the transform only").should("be.checked");
+        cy.button("Delete transform only").click();
+        cy.wait("@deleteTransform");
+      });
+      getTransformsList().should("be.visible");
+
+      cy.log("make sure the table still exists");
+      visitTableQuestion();
+      H.assertQueryBuilderRowCount(3);
+
+      cy.log("create another transform and its table");
+      createMbqlTransform({
+        name: "MBQL transform 2",
+        targetTable: TARGET_TABLE_2,
+        visitTransform: true,
+      });
+      H.DataStudio.Transforms.runTab().click();
+      H.runTransformFromUiAndWaitForStatus("succeeded");
+      H.DataStudio.Transforms.settingsTab().click();
+      getTableLink().should("have.attr", "aria-disabled", "false");
+
+      cy.log("delete the transform and the table");
+      H.DataStudio.Transforms.header().icon("ellipsis").click();
+      H.popover().findByText("Delete").click();
+      H.modal().within(() => {
+        cy.findByLabelText("Delete the transform and the table").click();
+        cy.button("Delete transform and table").click();
+        cy.wait("@deleteTransformTable");
+        cy.wait("@deleteTransform");
+      });
+      getTransformsList().should("be.visible");
+
+      cy.log("make sure the table is deleted");
+      visitTableQuestion({ targetTable: TARGET_TABLE_2 });
+      assertTableDoesNotExistError({ targetTable: TARGET_TABLE_2 });
+    });
+  });
+
+  describe("cancelation", () => {
+    function createSlowTransform(seconds: number = 100) {
+      H.createTransform(
+        {
+          name: "Slow transform",
+          source: {
+            type: "query",
+            query: {
+              database: WRITABLE_DB_ID,
+              type: "native",
+              native: {
+                query: `SELECT name, cast(pg_sleep(${seconds}) as text) as slow FROM "Schema A"."Animals" LIMIT 1`,
+              },
+            },
+          },
+          target: {
+            type: "table",
+            database: WRITABLE_DB_ID,
+            name: TARGET_TABLE,
+            schema: TARGET_SCHEMA,
+          },
+          tag_ids: [],
+        },
+        { visitTransform: true },
+      );
+    }
+
+    it("should be possible to cancel a transform from the transform page", () => {
+      createSlowTransform();
+      H.DataStudio.Transforms.runTab().click();
+      getRunButton().click();
+      getRunButton().should("have.text", "Running now…");
+      getRunStatus().should("have.text", "Run in progress…");
+
+      getCancelButton().click();
+      H.modal().button("Cancel run").click();
+
+      getRunButton().should("have.text", "Canceling…");
+      getRunStatus().should("have.text", "Canceling…");
+
+      // We need to pass a timeout here since canceling a transform can
+      // take a while on the back end
+      getRunButton({ timeout: 40_000 }).should("have.text", "Canceled");
+      getRunStatus().should("contain", "Last run was canceled");
+
+      cy.log("cancel a SQL transform from the preview (metabase#64474)");
+      createSlowTransform(500);
+      H.DataStudio.Transforms.clickEditDefinition();
+      cy.url().should("include", "/edit");
+      getQueryEditor().within(() => {
+        cy.findAllByTestId("run-button").eq(0).click();
+        cy.findByTestId("loading-indicator").should("be.visible");
+
+        cy.findAllByTestId("run-button").eq(0).click();
+        cy.findByTestId("loading-indicator").should("not.exist");
+      });
+    });
+
+    it("should be possible to cancel a transform from the runs page", () => {
+      createSlowTransform();
+      H.DataStudio.Transforms.runTab().click();
+      getRunButton().click();
+      getRunButton().should("have.text", "Running now…");
+      getRunStatus().should("have.text", "Run in progress…");
+
+      H.DataStudio.breadcrumbs().findByText("Transforms").click();
+      getRunsNavLink().click();
+      getDetailedViewSwitch().click();
+      getTransformRunTable().findByText("In progress").click();
+      cy.findByTestId("run-list-sidebar").button("Cancel run").click();
+      H.modal().button("Yes").click();
+
+      getTransformRunTable().findByText("Canceling").should("exist");
+      getTransformRunTable()
+        .findByText("Canceled", { timeout: 30_000 })
+        .should("exist");
+    });
+
+    it("should show a message when the run finished before it cancels", () => {
+      createSlowTransform(1);
+      H.DataStudio.Transforms.runTab().click();
+      getRunButton().click();
+      getRunButton().should("have.text", "Running now…");
+      getRunStatus().should("have.text", "Run in progress…");
+
+      getCancelButton().click();
+      H.modal().button("Cancel run").click();
+
+      getRunButton().should("have.text", "Canceling…");
+      getRunStatus().should("have.text", "Canceling…");
+
+      // We need to pass a timeout here since canceling a transform can
+      // take a while on the back end
+      getRunButton({ timeout: 40_000 }).should("have.text", "Ran successfully");
+      getRunStatus().should(
+        "contain",
+        "Last ran a few seconds ago successfully.",
+      );
+      H.DataStudio.Runs.content().should(
+        "contain",
+        "This run succeeded before it had a chance to cancel.",
+      );
+    });
+  });
+
+  describe("dependencies", () => {
+    it("should render the dependency graph", () => {
+      createMbqlTransform({
+        name: "Transform A",
+        targetTable: "table_a",
+        visitTransform: true,
+      }).then(() => {
+        H.DataStudio.Transforms.runTab().click();
+        H.runTransformFromUiAndWaitForStatus("succeeded");
+      });
+
+      createMbqlTransform({
+        name: "Transform B",
+        sourceTable: "table_a",
+        targetTable: "table_b",
+        visitTransform: true,
+      }).then(() => {
+        H.DataStudio.Transforms.runTab().click();
+        H.runTransformFromUiAndWaitForStatus("succeeded");
+      });
+
+      createMbqlTransform({
+        name: "Transform C",
+        sourceTable: "table_b",
+        targetTable: "table_c",
+        visitTransform: true,
+      });
+
+      H.waitForBackfillComplete();
+      H.DataStudio.Transforms.dependenciesTab().click();
+      H.DataStudio.Dependencies.content()
+        .should("contain", "Transform B")
+        .and("contain", "Transform A");
+      H.DataStudio.Dependencies.content().should(
+        "contain",
+        "Nothing uses this",
+      );
+    });
+  });
+
+  describe("python > common library", () => {
+    it(
+      "should run transforms that import the default and a custom common library",
+      { tags: ["@python"] },
+      () => {
+        H.setPythonRunnerSettings();
+
+        cy.log(
+          "run a transform with default import common without custom library code",
+        );
+        visitTransformListPage();
+        cy.button("Create a transform").click();
+        H.popover().findByText("Python script").click();
+
+        cy.log("import common should be included by default");
+        H.PythonEditor.value().should("contain", "import common");
+
+        cy.log(
+          "write a transform that imports common but does not use it - should still run",
+        );
+        H.PythonEditor.clear().type(
+          dedent`
+            import common
+            import pandas as pd
+
+            def transform():
+                return pd.DataFrame([{"result": 42}])
+          `,
+          { allowFastSet: true },
+        );
+
+        cy.findByTestId("python-data-picker")
+          .findByRole("button", { name: "Select a table…" })
+          .click();
+
+        H.entityPickerModal().within(() => {
+          cy.findByText("Schema A").click();
+          cy.findByText("Animals").click();
+        });
+
+        getQueryEditor().button("Save").click();
+
+        H.modal().within(() => {
+          cy.findByLabelText("Name").clear().type("Default common transform");
+          cy.findByLabelText("Table name").clear().type("default_common");
+          cy.button("Save").click();
+        });
+
+        H.DataStudio.Transforms.runTab().click();
+        H.runTransformFromUiAndWaitForStatus("succeeded");
+        H.DataStudio.Transforms.settingsTab().click();
+        getTableLink().click();
+        H.queryBuilderHeader()
+          .findByText("Default Common")
+          .should("be.visible");
+        H.assertQueryBuilderRowCount(1);
+        cy.findByTestId("scalar-value").should("have.text", "42");
+
+        cy.log("use a custom common library");
+        createPythonLibrary(
+          "common.py",
+          dedent`
+            def useful_calculation(a, b):
+              return a + b
+          `,
+        );
+
+        visitTransformListPage();
+        cy.button("Create a transform").click();
+        H.popover().findByText("Python script").click();
+
+        cy.log("import common should be included by default");
+        H.PythonEditor.value().should("contain", "import common");
+
+        H.PythonEditor.clear().type(
+          dedent`
+            import common
+            import pandas as pd
+
+            def transform():
+                return pd.DataFrame([{"foo": common.useful_calculation(1, 2)}])
+          `,
+          { allowFastSet: true },
+        );
+
+        cy.findByTestId("python-data-picker")
+          .findByRole("button", { name: "Select a table…" })
+          .click();
+
+        H.entityPickerModal().within(() => {
+          cy.findByText("Schema A").click();
+          cy.findByText("Animals").click();
+        });
+
+        getQueryEditor().button("Save").click();
+
+        H.modal().within(() => {
+          cy.findByLabelText("Name").clear().type("Python transform");
+          cy.findByLabelText("Table name").clear().type("python_transform");
+          cy.button("Save").click();
+        });
+
+        H.DataStudio.Transforms.runTab().click();
+        H.runTransformFromUiAndWaitForStatus("succeeded");
+        H.DataStudio.Transforms.settingsTab().click();
+        getTableLink().click();
+        H.queryBuilderHeader()
+          .findByText("Python Transform")
+          .should("be.visible");
+        H.assertQueryBuilderRowCount(1);
+        cy.findByTestId("scalar-value").should("have.text", "3");
+        H.expectUnstructuredSnowplowEvent(
+          {
+            event: "transform_created",
+          },
+          2,
+        );
+
+        cy.log("update the common library and run the transform again");
+        cy.go("back");
+        createPythonLibrary(
+          "common.py",
+          dedent`
+            def useful_calculation(a, b):
+              return a + b + 40
+          `,
+        );
+        H.DataStudio.Transforms.runTab().click();
+        H.runTransformFromUiAndWaitForStatus("succeeded");
+        H.DataStudio.Transforms.settingsTab().click();
+        getTableLink().click();
+        H.queryBuilderHeader()
+          .findByText("Python Transform")
+          .should("be.visible");
+        H.assertQueryBuilderRowCount(1);
+        cy.findByTestId("scalar-value").should("have.text", "43");
+      },
+    );
+  });
+
+  describe("collections", () => {
+    it("should create collections and save transforms to them", () => {
+      cy.log("create a collection from the transforms list");
+      visitTransformListPage();
+      cy.button("Create a transform").click();
+      H.popover().findByText("Transform folder").click();
+
+      H.modal().within(() => {
+        cy.findByLabelText("Name").type("Marketing Transforms");
+        cy.button("Create").click();
+      });
+
+      getTransformsList().within(() => {
+        cy.findByText("Marketing Transforms").should("be.visible");
+      });
+
+      cy.log("create a nested collection");
+      cy.button("Create a transform").click();
+      H.popover().findByText("Transform folder").click();
+
+      H.modal().within(() => {
+        cy.findByLabelText("Name").type("Q4 Reports");
+        cy.findByTestId("collection-picker-button").click();
+      });
+
+      cy.findByRole("dialog", { name: "Select a collection" }).within(() => {
+        cy.findByText("Marketing Transforms").click();
+        cy.findByRole("button", { name: "Select" }).click();
+      });
+
+      H.modal().findByRole("button", { name: "Create" }).click();
+
+      getTransformsList().within(() => {
+        // The list refetches its collection tree after the create, and the
+        // parent row only renders an "Expand" control once the new child is
+        // present in the refetched tree. Clicking the row name to toggle it is
+        // a no-op until then (the row isn't yet expandable), which left the
+        // nested collection hidden. Wait for the Expand control to appear — its
+        // presence is the deterministic signal the child has landed — and click
+        // that instead; it only ever expands, never toggles a collapse.
+        cy.findByRole("button", { name: "Expand" }).click();
+        cy.findByText("Q4 Reports").should("be.visible");
+      });
+
+      cy.log("create a transform and save it to a collection");
+      cy.button("Create a transform").click();
+      H.popover().findByText("Query builder").click();
+
+      H.miniPicker().within(() => {
+        cy.findByText(DB_NAME).click();
+        cy.findByText(TARGET_SCHEMA).click();
+        cy.findByText(SOURCE_TABLE).click();
+      });
+
+      getQueryEditor().button("Save").click();
+
+      H.modal().within(() => {
+        cy.findByLabelText("Name").clear().type("Sales Summary");
+        cy.findByLabelText("Table name").clear().type("sales_summary");
+        cy.findByTestId("collection-picker-button").click();
+      });
+
+      cy.findByRole("dialog", { name: "Select a collection" }).within(() => {
+        cy.findByText("Marketing Transforms").click();
+        cy.findByRole("button", { name: "Select" }).click();
+      });
+
+      H.modal().findByRole("button", { name: "Save" }).click();
+      cy.wait("@createTransform");
+
+      cy.log("verify breadcrumbs show the collection path");
+      cy.findByTestId("data-studio-breadcrumbs").within(() => {
+        cy.findByText("Marketing Transforms").should("be.visible");
+        cy.findByText("Sales Summary").should("be.visible");
+      });
+
+      cy.log("navigate back to list via breadcrumb");
+      cy.findByTestId("data-studio-breadcrumbs").within(() => {
+        cy.findByRole("link", { name: "Marketing Transforms" }).click();
+      });
+
+      cy.url().should("include", "collectionId=");
+      getTransformsList().within(() => {
+        cy.findByText("Sales Summary").should("be.visible");
+        cy.findByText("Q4 Reports").should("be.visible");
+      });
+    });
+
+    it("should edit collection details and delete a collection with transforms", () => {
+      cy.intercept("DELETE", "/api/transform/collection/*").as(
+        "deleteTransformsFolder",
+      );
+      H.createTransformCollection({ name: "Original Name" });
+      H.createTransformCollection({ name: "Target Parent" });
+      H.createTransformCollection({ name: "Delete Me" }).then((collection) => {
+        createMbqlTransform({
+          name: "Transform In Collection",
+          targetTable: "deleted_transform_table",
+          collectionId: collection.body.id,
+        }).then(({ body: transform }) => {
+          H.runTransformAndWaitForSuccess(transform.id);
+        });
+      });
+      H.createTransformCollection({ name: "Delete Tables Too" }).then(
+        (collection) => {
+          createMbqlTransform({
+            name: "Transform With Table",
+            targetTable: TARGET_TABLE_2,
+            collectionId: collection.body.id,
+          }).then(({ body: transform }) => {
+            H.runTransformAndWaitForSuccess(transform.id);
+          });
+        },
+      );
+
+      visitTransformListPage();
+
+      cy.log("open edit modal via collection menu");
+      getTransformsList()
+        .findByText("Original Name")
+        .closest('[role="row"]')
+        .findByRole("button", { name: "Collection options" })
+        .click();
+
+      H.popover().findByText("Edit collection details").click();
+
+      cy.log("edit name and description");
+      H.modal().within(() => {
+        cy.findByText("Editing Original Name").should("be.visible");
+        cy.findByLabelText("Name").clear().type("Renamed Collection");
+        cy.findByLabelText("Description").type("A helpful description");
+        cy.findByTestId("collection-picker-button").click();
+      });
+
+      cy.log("change parent collection");
+      cy.findByRole("dialog", { name: "Select a collection" }).within(() => {
+        cy.findByText("Target Parent").click();
+        cy.findByRole("button", { name: "Select" }).click();
+      });
+
+      H.modal().button("Save").click();
+
+      cy.log("verify collection was renamed and moved");
+      getTransformsList().within(() => {
+        cy.findByText("Original Name").should("not.exist");
+        cy.findByText("Target Parent").click();
+        cy.findByText("Renamed Collection").should("be.visible");
+      });
+
+      cy.log("expand the collection to see the transform in it");
+      getTransformsList().within(() => {
+        cy.findByText("Delete Me").should("be.visible");
+        cy.findByText("Delete Me").click();
+        cy.findByText("Transform In Collection").should("be.visible");
+      });
+
+      cy.log("delete the collection via menu, keeping the output tables");
+      getTransformsList()
+        .findByText("Delete Me")
+        .closest('[role="row"]')
+        .findByRole("button", { name: "Collection options" })
+        .click();
+
+      H.popover().within(() => {
+        cy.findByText("Delete").should("be.visible");
+        cy.findByText("Archive").should("not.exist");
+        cy.findByText("Delete").click();
+      });
+
+      H.modal().within(() => {
+        cy.findByText('Delete "Delete Me" and its contents?').should(
+          "be.visible",
+        );
+        cy.findByText(
+          "This will delete this folder, its subfolders, and the 1 transform inside it. This can’t be undone.",
+        ).should("be.visible");
+        cy.findByLabelText(
+          "Also delete the tables generated by these transforms.",
+        ).should("not.be.checked");
+        cy.findByText("Here’s what will be deleted:").should("be.visible");
+        cy.findByText("Transform In Collection").should("be.visible");
+        cy.button("Delete folder and contents").click();
+      });
+
+      cy.wait("@deleteTransformsFolder")
+        .its("request.url")
+        .should("not.contain", "delete-tables");
+
+      H.undoToast()
+        .findByText('Deleted "Delete Me" and 1 transform')
+        .should("be.visible");
+      H.expectUnstructuredSnowplowEvent({
+        event: "transform_folder_deleted",
+        event_detail: "transforms_only",
+        triggered_from: "transform_list_page",
+        result: "success",
+      });
+
+      cy.log("verify collection and its transform are gone");
+      getTransformsList().within(() => {
+        cy.findByText("Target Parent").should("be.visible");
+        cy.findByText("Delete Me").should("not.exist");
+        cy.findByText("Transform In Collection").should("not.exist");
+      });
+
+      cy.log(
+        "make sure the output table of the deleted transform still exists",
+      );
+      visitTableQuestion({ targetTable: "deleted_transform_table" });
+      H.assertQueryBuilderRowCount(3);
+
+      cy.log("delete the other collection together with the output tables");
+      visitTransformListPage();
+      getTransformsList()
+        .findByText("Delete Tables Too")
+        .closest('[role="row"]')
+        .findByRole("button", { name: "Collection options" })
+        .click();
+      H.popover().findByText("Delete").click();
+
+      H.modal().within(() => {
+        cy.findByText('Delete "Delete Tables Too" and its contents?').should(
+          "be.visible",
+        );
+        cy.findByLabelText(
+          "Also delete the tables generated by these transforms.",
+        ).click();
+        cy.findByText("Transform With Table").should("be.visible");
+        cy.findByText(`${TARGET_SCHEMA}.${TARGET_TABLE_2}`).should(
+          "be.visible",
+        );
+        cy.button("Delete folder, contents, and tables").click();
+      });
+
+      cy.wait("@deleteTransformsFolder")
+        .its("request.url")
+        .should("contain", "delete-tables=true");
+
+      H.undoToast()
+        .findByText('Deleted "Delete Tables Too", 1 transform and its table')
+        .should("be.visible");
+      H.expectUnstructuredSnowplowEvent({
+        event: "transform_folder_deleted",
+        event_detail: "transforms_and_tables",
+        triggered_from: "transform_list_page",
+        result: "success",
+      });
+      getTransformsList().within(() => {
+        cy.findByText("Delete Tables Too").should("not.exist");
+        cy.findByText("Transform With Table").should("not.exist");
+      });
+
+      cy.log("make sure the output table is deleted");
+      visitTableQuestion({ targetTable: TARGET_TABLE_2 });
+      assertTableDoesNotExistError({ targetTable: TARGET_TABLE_2 });
+    });
+  });
+
+  describe("revision history", () => {
+    beforeEach(() => {
+      cy.intercept("POST", "/api/revision/revert").as("revert");
+      cy.intercept("GET", "/api/revision*").as("revisionHistory");
+    });
+
+    it("should be able to view and revert transform revisions", () => {
+      cy.log("Create a transform with initial name");
+      createMbqlTransform({
+        name: "Revision Test Transform",
+        visitTransform: true,
+      });
+
+      cy.log("Make changes to create a revision");
+      H.DataStudio.Transforms.header()
+        .findByPlaceholderText("Name")
+        .clear()
+        .type("Updated Transform Name")
+        .blur();
+      cy.wait("@updateTransform");
+
+      cy.log(
+        "Dismiss the success toast so it can't outlive the later error toast",
+      );
+      H.undoToast().findByText("Transform name updated").should("be.visible");
+      H.DataStudio.Transforms.header()
+        .findByPlaceholderText("Name")
+        .should("have.value", "Updated Transform Name");
+      H.undoToast().icon("close").click();
+      H.undoToast().should("not.exist");
+
+      cy.log("Make another change");
+      H.DataStudio.Transforms.header()
+        .findByPlaceholderText("Name")
+        .clear()
+        .type("Another Updated Name")
+        .blur();
+      cy.wait("@updateTransform");
+
+      cy.log(
+        "Dismiss the success toast so it can't outlive the later error toast",
+      );
+      H.undoToast().findByText("Transform name updated").should("be.visible");
+      H.undoToast().icon("close").click();
+      H.undoToast().should("not.exist");
+
+      cy.log("Open revision history");
+      H.DataStudio.Transforms.header().icon("ellipsis").click();
+      H.popover().findByText("History").click();
+
+      cy.wait("@revisionHistory");
+
+      cy.log("Verify revision history sidebar is open");
+      cy.findByTestId("transform-history-list").should("be.visible");
+
+      cy.log("Verify revision entries are displayed");
+      cy.findByTestId("transform-history-list")
+        .findByText(/created this/)
+        .should("be.visible");
+
+      cy.log("Revert to an earlier revision");
+      cy.intercept("GET", "/api/transform/*").as("transformReload");
+      cy.findByTestId("transform-history-list")
+        .findByText(/created this/)
+        .closest('[data-testid="revision-history-event"]')
+        .findByTestId("question-revert-button")
+        .click();
+      cy.wait(["@revert", "@transformReload"]);
+
+      cy.log("Verify transform was reverted");
+      H.DataStudio.Transforms.header()
+        .findByPlaceholderText("Name")
+        .should("have.value", "Revision Test Transform");
+
+      cy.log("Verify revert entry appears in history");
+      cy.findByTestId("transform-history-list")
+        .findByText(/reverted to an earlier version/)
+        .should("be.visible");
+
+      cy.log("Surface backend error when a revert fails (UXW-310)");
+      cy.intercept("POST", "/api/revision/revert", {
+        statusCode: 500,
+        body: { message: "Cannot revert: missing transform" },
+      }).as("failedRevert");
+
+      cy.findByTestId("transform-history-list")
+        .findAllByTestId("question-revert-button")
+        .first()
+        .click();
+      cy.wait("@failedRevert");
+
+      H.undoToast().should("contain.text", "Cannot revert: missing transform");
+    });
+  });
+});
+
+describe("scenarios > admin > transforms > databases without :schemas", () => {
+  const DB_NAME = "QA MySQL8";
+
+  beforeEach(() => {
+    H.restore("mysql-8");
+    cy.signInAsAdmin();
+    H.activateToken("pro-self-hosted");
+    H.updateSetting("transforms-enabled", true);
+  });
+
+  it("should not be possible to create a new schema when the database does not support schemas", () => {
+    cy.log("update the target of a transform");
+    createMbqlTransform({
+      databaseId: WRITABLE_DB_ID,
+      sourceTable: "ORDERS",
+      visitTransform: true,
+      targetSchema: null,
+    });
+
+    H.DataStudio.Transforms.settingsTab().click();
+    getTransformsTargetContent().button("Change target").click();
+
+    H.modal().findByLabelText("New table name").should("be.visible");
+    H.modal().findByLabelText("Schema").should("not.exist");
+
+    cy.log("create a new transform");
+    visitTransformListPage();
+    getTransformsList().button("Create a transform").click();
+    H.popover().findByText("Query builder").click();
+
+    H.miniPicker().within(() => {
+      cy.findByText(DB_NAME).click();
+      cy.findByText("Orders").click();
+    });
+    getQueryEditor().button("Save").click();
+    H.modal().findByLabelText("Table name").should("be.visible");
+    H.modal().findByLabelText("Schema").should("not.exist");
+  });
+});
+
+describe("scenarios > admin > transforms > jobs", () => {
+  beforeEach(() => {
+    H.restore("postgres-writable");
+    H.resetTestTable({ type: "postgres", table: "many_schemas" });
+    H.resetSnowplow();
+    cy.signInAsAdmin();
+    H.activateToken("pro-self-hosted");
+    H.updateSetting("transforms-enabled", true);
+    H.resyncDatabase({ dbId: WRITABLE_DB_ID, tableName: SOURCE_TABLE });
+
+    cy.intercept("POST", "/api/transform-job").as("createJob");
+    cy.intercept("PUT", "/api/transform-job/*").as("updateJob");
+    cy.intercept("DELETE", "/api/transform-job/*").as("deleteJob");
+  });
+
+  describe("creation", () => {
+    afterEach(() => {
+      H.expectNoBadSnowplowEvents();
+    });
+
+    it("should create a job from the jobs list and persist it", () => {
+      cy.visit("/data-studio/transforms/jobs");
+      H.DataStudio.Jobs.list().findByRole("link", { name: /New/ }).click();
+      cy.location("pathname").should("eq", "/data-studio/transforms/jobs/new");
+
+      H.DataStudio.Jobs.editor()
+        .findByPlaceholderText("Name")
+        .clear()
+        .type("Nightly job");
+      getTagsInput().click();
+      H.popover().findByText("daily").click();
+      H.DataStudio.Jobs.editor().button("Save").click();
+      cy.wait("@createJob").then(({ request, response }) => {
+        expect(response?.statusCode).to.eq(200);
+        expect(request.body.name).to.eq("Nightly job");
+      });
+      H.undoToast().findByText("New job created").should("be.visible");
+      cy.location("pathname").should(
+        "match",
+        /^\/data-studio\/transforms\/jobs\/\d+$/,
+      );
+
+      cy.log("the job is read back from the server after a reload");
+      cy.reload();
+      H.DataStudio.Jobs.editor()
+        .findByPlaceholderText("Name")
+        .should("have.value", "Nightly job");
+      assertOptionSelected("daily");
+    });
+  });
+
+  describe("schedule", () => {
+    afterEach(() => {
+      H.expectNoBadSnowplowEvents();
+    });
+
+    it("should be able to run a job on a schedule", () => {
+      H.createTransformTag({ name: "New tag" }).then(({ body: tag }) => {
+        createMbqlTransform({
+          tagIds: [tag.id],
+        });
+        H.createTransformJob({
+          name: "New job",
+          schedule: "* * * * * ? *", // every second
+          tag_ids: [tag.id],
+        });
+      });
+      H.waitForSucceededTransformRuns();
+      visitRunListPage();
+      getTransformRunTable().within(() => {
+        cy.findAllByText("MBQL transform").should("have.length.gte", 1);
+        cy.findAllByText("Success").should("have.length.gte", 1);
+        cy.findAllByText("Schedule").should("have.length.gte", 1);
+      });
+
+      cy.log("open detail sidebar");
+      cy.findAllByText("MBQL transform").first().click();
+      H.DataStudio.Runs.sidebar()
+        .findByRole("img", { name: "close icon" })
+        .should("be.visible");
+      cy.findByRole("link", { name: "View this transform" })
+        .should("be.visible")
+        .should("have.attr", "href", "/data-studio/transforms/1");
+      cy.findByRole("link", { name: "View in dependency graph" })
+        .should("be.visible")
+        .should(
+          "have.attr",
+          "href",
+          "/data-studio/dependencies?id=1&type=transform",
+        )
+        .click();
+      H.expectUnstructuredSnowplowEvent({
+        event: "dependency_entity_selected",
+        triggered_from: "transform-run-list",
+        event_detail: "transform-run",
+      });
+    });
+  });
+
+  describe("runs", () => {
+    beforeEach(() => {
+      cy.intercept("GET", "/api/transform-job/*/transforms").as(
+        "jobTransforms",
+      );
+    });
+
+    it("should be able to manually run a job", () => {
+      H.createTransformTag({ name: "New tag" }).then(({ body: tag }) => {
+        createMbqlTransform({
+          tagIds: [tag.id],
+        });
+        H.createTransformJob(
+          { name: "New job", tag_ids: [tag.id] },
+          { visitTransformJob: true },
+        );
+      });
+
+      cy.log("the job renders its transforms table");
+      cy.wait("@jobTransforms");
+      H.DataStudio.Jobs.editor()
+        .findByText("Transforms")
+        .scrollIntoView()
+        .should("be.visible");
+      getJobTransformTable().findByText("MBQL transform").should("be.visible");
+
+      H.runTransformJobFromUiAndWaitForStatus("succeeded");
+      H.expectUnstructuredSnowplowEvent({
+        event: "transform_job_trigger_manual_run",
+      });
+
+      H.DataStudio.Jobs.editor()
+        .findByText("Last ran a few seconds ago successfully.")
+        .should("be.visible");
+
+      H.DataStudio.breadcrumbs().findByText("Jobs").click();
+
+      getRunsNavLink().click();
+      getDetailedViewSwitch().click();
+      cy.log("the manual run is listed, whatever scheduled runs exist");
+      getTransformRunTable()
+        .findAllByRole("row")
+        .filter(':contains("Manual")')
+        .should("have.length", 1)
+        .within(() => {
+          cy.findByText("MBQL transform").should("be.visible");
+          cy.findByText("Success").should("be.visible");
+        });
+    });
+
+    it("should display the error message from a failed run", () => {
+      H.createTransformTag({ name: "New tag" }).then(({ body: tag }) => {
+        createSqlTransform({
+          sourceQuery: "SELECT * FROM abc",
+          tagIds: [tag.id],
+        });
+        H.createTransformJob(
+          { name: "New job", tag_ids: [tag.id] },
+          { visitTransformJob: true },
+        );
+      });
+      cy.log("the run button stays disabled until the job transforms load");
+      cy.wait("@jobTransforms");
+      H.runTransformJobFromUiAndWaitForStatus("failed");
+      H.DataStudio.Jobs.editor().findByText(
+        "Last run failed a few seconds ago.",
+      );
+      getRunErrorInfoButton().click();
+      H.modal().should("contain.text", 'relation "abc" does not exist');
+    });
+  });
+});
+
+describe(
+  "scenarios > admin > transforms > python runner",
+  { tags: ["@python"] },
+  () => {
+    beforeEach(() => {
+      H.restore("postgres-writable");
+      H.resetTestTable({ type: "postgres", table: "many_schemas" });
+      H.resetSnowplow();
+      cy.signInAsAdmin();
+      H.activateToken("pro-self-hosted");
+      H.updateSetting("transforms-enabled", true);
+      H.resyncDatabase({ dbId: WRITABLE_DB_ID, tableName: SOURCE_TABLE });
+
+      H.setPythonRunnerSettings();
+    });
+
+    afterEach(() => {
+      H.expectNoBadSnowplowEvents();
+    });
+
+    it("should be possible to test run a Python script", () => {
+      H.getTableId({ name: "Animals", databaseId: WRITABLE_DB_ID }).then(
+        (id) => {
+          createPythonLibrary(
+            "common.py",
+            dedent`
+              def useful_calculation(a, b):
+                return a + b
+            `,
+          );
+
+          createPythonTransform({
+            body: dedent`
+          import pandas as pd
+          import common
+
+
+          def transform(foo):
+            print("Hello, world!")
+            return pd.DataFrame([{"foo": common.useful_calculation(40, 2) }])
+        `,
+            sourceTables: pythonSourceTables("foo", id),
+            visitTransform: true,
+          });
+        },
+      );
+
+      cy.log("enter edit mode");
+      H.DataStudio.Transforms.clickEditDefinition();
+      H.DataStudio.Transforms.pythonResults()
+        .findByText("Done")
+        .should("not.exist");
+      H.DataStudio.Transforms.pythonResults()
+        .findByText("Preview based on the first 100 rows from each table.")
+        .should("not.exist");
+
+      cy.log("running the script should work");
+      runPythonScriptAndWaitForSuccess();
+      cy.log("Preview notice should appear after the run");
+      H.DataStudio.Transforms.pythonResults()
+        .findByText("Done")
+        .should("be.visible");
+      H.DataStudio.Transforms.pythonResults()
+        .findByText("Preview based on the first 100 rows from each table.")
+        .should("be.visible");
+      H.assertTableData({
+        columns: ["foo"],
+        firstRows: [["42"]],
+      });
+
+      cy.log("updating the common library should affect the results");
+      createPythonLibrary(
+        "common.py",
+        dedent`
+              def useful_calculation(a, b):
+                return a + b + 1
+            `,
+      );
+
+      runPythonScriptAndWaitForSuccess();
+      H.assertTableData({
+        columns: ["foo"],
+        firstRows: [["43"]],
+      });
+    });
+  },
+);
+
+function getTransformsNavLink() {
+  return H.DataStudio.nav().findByRole("link", { name: "Data transformation" });
+}
+
+function getRunsNavLink() {
+  return H.DataStudio.Transforms.runsTab();
+}
+
+function getTransformsList() {
+  return cy.findByTestId("transforms-list");
+}
+
+function getTransformsTargetContent() {
+  return cy.findByTestId("transforms-target-content");
+}
+
+function getQueryEditor() {
+  return cy.findByTestId("transform-query-editor");
+}
+
+function getRunButton(options: { timeout?: number } = {}) {
+  return cy.findAllByTestId("run-button").eq(0, options);
+}
+
+function getCancelButton() {
+  return cy.findByTestId("cancel-button");
+}
+
+function getRunStatus() {
+  return cy.findByTestId("run-status");
+}
+
+function getRunErrorInfoButton() {
+  return cy.findByLabelText("See error");
+}
+
+function getTableLink({ isActive = true }: { isActive?: boolean } = {}) {
+  return cy
+    .findByTestId("table-link")
+    .should("have.attr", "aria-disabled", String(!isActive));
+}
+
+function getDatabaseLink() {
+  return cy.findByTestId("database-link");
+}
+
+function getSchemaLink() {
+  return cy.findByTestId("schema-link");
+}
+
+function getQueryVisualization() {
+  return cy.findByTestId("query-visualization-root");
+}
+
+function getTagsInput() {
+  return cy.findByPlaceholderText("Add tags");
+}
+
+function getTagsInputContainer() {
+  return getTagsInput().parent();
+}
+
+function getJobTransformTable() {
+  return cy.findByLabelText("Job transforms");
+}
+
+function getTransformRunTable() {
+  return cy.findByLabelText("Transform runs");
+}
+
+function visitTransformListPage() {
+  return cy.visit("/data-studio/transforms");
+}
+
+function visitRunListPage() {
+  return cy.visit("/data-studio/transforms/runs/individual");
+}
+
+function getDetailedViewSwitch() {
+  return cy.findByTestId("detailed-view-switch");
+}
+
+function createMbqlTransform(
+  opts: {
+    sourceTable?: string;
+    sourceSchema?: string | null;
+    targetTable?: string;
+    targetSchema?: string | null;
+    tagIds?: TransformTagId[];
+    name?: string;
+    databaseId?: number;
+    visitTransform?: boolean;
+    collectionId?: CollectionId | null;
+  } = {},
+) {
+  return H.createMbqlTransform({
+    sourceTable: SOURCE_TABLE,
+    // "Animals" exists in every schema of the many_schemas fixture, so pin the
+    // source schema to keep the resolved source table (and its compiled SQL)
+    // deterministic. Only for the default table: custom source tables (e.g.
+    // composite_pk_table, mysql ORDERS) don't live in "Schema A".
+    sourceSchema: opts.sourceTable == null ? TARGET_SCHEMA : undefined,
+    targetTable: TARGET_TABLE,
+    targetSchema: TARGET_SCHEMA,
+    name: "MBQL transform",
+    ...opts,
+  });
+}
+function createSqlTransform(opts: {
+  sourceQuery: string;
+  targetTable?: string;
+  targetSchema?: string;
+  tagIds?: TransformTagId[];
+  visitTransform?: boolean;
+  sourceCheckpointStrategy?: TransformSourceCheckpointStrategy;
+  tableVariableTable?: string;
+  tableVariableSchema?: string;
+}) {
+  return H.createSqlTransform({
+    targetTable: TARGET_TABLE,
+    targetSchema: TARGET_SCHEMA,
+    ...opts,
+  });
+}
+
+function createPythonTransform(opts: {
+  body: string;
+  sourceTables: PythonTransformTableAliases;
+  targetTable?: string;
+  targetSchema?: string;
+  tagIds?: TransformTagId[];
+  visitTransform?: boolean;
+}) {
+  return H.createPythonTransform({
+    targetTable: TARGET_TABLE,
+    targetSchema: TARGET_SCHEMA,
+    ...opts,
+  });
+}
+
+function pythonSourceTables(
+  alias: string,
+  tableId: number,
+): PythonTransformTableAliases {
+  return [
+    {
+      alias,
+      table_id: tableId,
+      database_id: WRITABLE_DB_ID,
+      schema: TARGET_SCHEMA,
+    },
+  ];
+}
+
+function visitTableQuestion({
+  targetTable = TARGET_TABLE,
+  targetSchema = TARGET_SCHEMA,
+}: { targetTable?: string; targetSchema?: string } = {}) {
+  H.createNativeQuestion(
+    {
+      database: WRITABLE_DB_ID,
+      native: {
+        query: `SELECT * FROM "${targetSchema}"."${targetTable}"`,
+        "template-tags": {},
+      },
+    },
+    { visitQuestion: true },
+  );
+}
+
+function assertTableDoesNotExistError({
+  targetTable = TARGET_TABLE,
+  targetSchema = TARGET_SCHEMA,
+}: { targetTable?: string; targetSchema?: string } = {}) {
+  getQueryVisualization()
+    .contains(`"${targetSchema}.${targetTable}" does not exist`)
+    .should("be.visible");
+}
+
+function assertOptionSelected(name: string) {
+  getTagsInputContainer().findByText(name).should("be.visible");
+}
+
+function assertOptionNotSelected(name: string) {
+  getTagsInputContainer().findByText(name).should("not.exist");
+}
+
+function getPythonDataPicker() {
+  return cy.findByTestId("python-data-picker");
+}
+
+function createPythonLibrary(path: string, source: string) {
+  cy.request("PUT", `/api/ee/transforms-python/library/${path}`, {
+    source,
+  });
+}
+
+function runPythonScriptAndWaitForSuccess() {
+  getQueryEditor().findByTestId("run-button").click();
+
+  getQueryEditor()
+    .findByTestId("loading-indicator", { timeout: 60000 })
+    .should("not.exist");
+
+  H.DataStudio.Transforms.pythonResults().should("be.visible");
+}
+
+describe("scenarios > data studio > transforms > permissions", () => {
+  beforeEach(() => {
+    H.restore("postgres-writable");
+    H.resetTestTable({ type: "postgres", table: "many_schemas" });
+    cy.signInAsAdmin();
+    H.activateToken("pro-self-hosted");
+    H.updateSetting("transforms-enabled", true);
+    H.resyncDatabase({ dbId: WRITABLE_DB_ID, tableName: SOURCE_TABLE });
+
+    cy.intercept("POST", "/api/transform").as("createTransform");
+  });
+
+  it("should allow non-admin users with data-studio permission to create transforms", () => {
+    cy.log("grant transforms permission to the data group");
+    cy.visit("/admin/permissions/application");
+    cy.updatePermissionsGraph({
+      [USER_GROUPS.DATA_GROUP]: {
+        [WRITABLE_DB_ID]: {
+          transforms: DataPermissionValue.YES,
+          "view-data": DataPermissionValue.UNRESTRICTED,
+          "create-queries": DataPermissionValue.QUERY_BUILDER_AND_NATIVE,
+        },
+      },
+    });
+    H.setUserAsAnalyst(NORMAL_USER_ID);
+
+    cy.log(
+      "Ensure that transform permissions are visible with the pro-self-hosted token",
+    );
+
+    cy.findByRole("tab", { name: "Data" }).click({ force: true });
+    cy.findByRole("menuitem", { name: "All Users" }).click();
+
+    cy.findByRole("columnheader", { name: /Transforms/ })
+      .scrollIntoView()
+      .should("be.visible");
+
+    cy.log("sign in as normal user and create a transform");
+    cy.signInAsNormalUser();
+    visitTransformListPage();
+    cy.button("Create a transform").click();
+    H.popover().findByText("Query builder").click();
+
+    H.miniPicker().within(() => {
+      cy.findByText(DB_NAME).click();
+      cy.findByText(TARGET_SCHEMA).click();
+      cy.findByText(SOURCE_TABLE).click();
+    });
+    getQueryEditor().button("Save").click();
+    H.modal().within(() => {
+      cy.findByLabelText("Name").clear().type("Non-admin transform");
+      cy.findByLabelText("Table name").type(TARGET_TABLE);
+      cy.button("Save").click();
+      cy.wait("@createTransform");
+    });
+
+    cy.log("Verify transform was created");
+    getTransformsNavLink().click();
+    H.DataStudio.Transforms.list()
+      .findByText("Non-admin transform")
+      .should("be.visible");
+  });
+});
+
+describe(
+  "scenarios > data studio > transforms > oss",
+  { tags: ["@OSS", "@external"] },
+  () => {
+    beforeEach(() => {
+      H.restore("postgres-writable");
+      cy.signInAsAdmin();
+      // Clear the setting explicitly: the snapshot restore does not always win
+      // the race against the backend's settings cache. It must be unset, not
+      // false: the getter falls back to the token feature only when the setting
+      // has no value, and an explicit false hides the transforms UI outright.
+      H.updateSetting("transforms-enabled", null);
+    });
+
+    it("should enable transforms and open the transform list in OSS", () => {
+      H.DataStudio.visit();
+      H.DataStudio.nav().findByText("Data transformation").click();
+      H.DataStudio.Transforms.enableTransformPage()
+        .findByRole("button", { name: "Enable transforms" })
+        .click();
+
+      H.DataStudio.nav().findByText("Data transformation").click();
+      H.DataStudio.Transforms.list().should("be.visible");
+
+      cy.button("Create a transform").click();
+      H.popover().findByText("Query builder").should("be.visible");
+    });
+  },
+);
+
+describe(
+  "scenarios > data studio > transforms > permissions > pro-self-hosted",
+  { tags: ["@external"] },
+  () => {
+    beforeEach(() => {
+      H.restore("postgres-writable");
+      cy.signInAsAdmin();
+      // Clear the setting explicitly: the snapshot restore does not always win
+      // the race against the backend's settings cache. It must be unset, not
+      // false: the getter falls back to the token feature only when the setting
+      // has no value, and an explicit false hides the transforms UI outright.
+      H.updateSetting("transforms-enabled", null);
+    });
+
+    it("should have transforms available in self-hosted pro without upsell gem icon", () => {
+      H.activateToken("pro-self-hosted").then(() => {
+        cy.log("ensure that transform permissions are not shown");
+        cy.visit(`/admin/permissions/data/group/${ALL_USERS_GROUP_ID}`);
+
+        //Check that a known header is present
+        cy.findByRole("columnheader", { name: "Database name" }).should(
+          "be.visible",
+        );
+        //Ensure transform permissions are not displayed
+        cy.findByRole("columnheader", { name: /Transforms/ }).should(
+          "not.exist",
+        );
+
+        cy.log("Visit data studio page");
+        H.DataStudio.visit();
+
+        cy.log("Verify Transforms menu item is visible");
+        H.DataStudio.nav()
+          .findByText("Data transformation")
+          .should("be.visible");
+
+        cy.log(
+          "Verify no upsell gem icon is displayed in Transforms menu item",
+        );
+        H.DataStudio.nav()
+          .findByText("Data transformation")
+          .closest("a")
+          .within(() => {
+            cy.findByTestId("upsell-gem").should("not.exist");
+          });
+
+        cy.log("Verify transforms page is accessible");
+        H.DataStudio.nav().findByText("Data transformation").click();
+        H.DataStudio.Transforms.enableTransformPage()
+          .findByRole("button", { name: "Enable transforms" })
+          .click();
+        H.DataStudio.Transforms.list().should("be.visible");
+
+        cy.log("Verify can create transforms in pro-self-hosted");
+        cy.button("Create a transform").should("be.visible");
+
+        cy.log("transform permissions should now be visible");
+        cy.visit(`/admin/permissions/data/group/${ALL_USERS_GROUP_ID}`);
+
+        //Check that a known header is present
+        cy.findByRole("columnheader", { name: "Database name" }).should(
+          "be.visible",
+        );
+        //Ensure transform permissions are displayed
+        cy.findByRole("columnheader", { name: /Transforms/ })
+          .scrollIntoView()
+          .should("be.visible");
+      });
+    });
+  },
+);
+
+describe("scenarios > admin > transforms incremental", () => {
+  beforeEach(() => {
+    H.restore("postgres-writable");
+    H.resetTestTable({ type: "postgres", table: "many_schemas" });
+    H.resetSnowplow();
+    cy.signInAsAdmin();
+    H.activateToken("pro-self-hosted");
+    H.updateSetting("transforms-enabled", true);
+    H.resyncDatabase({ dbId: WRITABLE_DB_ID, tableName: SOURCE_TABLE });
+
+    cy.intercept("POST", "/api/transform").as("createTransform");
+    cy.intercept("POST", "/api/transform/*/reset-checkpoint").as(
+      "resetCheckpoint",
+    );
+  });
+
+  afterEach(() => {
+    H.expectNoBadSnowplowEvents();
+  });
+
+  describe("creation", () => {
+    it("should be able to create and run an mbql incremental transform", () => {
+      cy.log("create a new transform");
+      visitTransformListPage();
+      cy.button("Create a transform").click();
+      H.popover().findByText("Query builder").click();
+
+      H.expectUnstructuredSnowplowEvent({
+        event: "transform_create",
+        event_detail: "query",
+      });
+
+      H.miniPicker().within(() => {
+        cy.findByText(DB_NAME).click();
+        cy.findByText(TARGET_SCHEMA).click();
+        cy.findByText(SOURCE_TABLE).click();
+      });
+      getQueryEditor().button("Save").click();
+
+      H.modal().within(() => {
+        cy.findByLabelText("Name").clear().type("MBQL");
+
+        cy.log("should auto-populate table name based on transform name...");
+        cy.findByLabelText("Table name").should("have.value", "mbql");
+        cy.findByLabelText("Table name").clear().type(TARGET_TABLE);
+
+        cy.log("...unless user has manually modified the table name");
+        cy.findByLabelText("Name").type(" transform");
+        cy.findByLabelText("Table name").should("have.value", TARGET_TABLE);
+        cy.findByRole("switch", {
+          name: /Only process new data/i,
+        }).click({ force: true });
+
+        cy.button("Save").click();
+        cy.wait("@createTransform");
+      });
+
+      cy.log("run the transform");
+      H.DataStudio.Transforms.runTab().click();
+      H.runTransformFromUiAndWaitForStatus("succeeded");
+      H.expectUnstructuredSnowplowEvent({
+        event: "transform_trigger_manual_run",
+      });
+
+      cy.findByRole("link", { name: "See all runs" }).click();
+
+      cy.findByRole("treegrid", { name: "Transform runs" }).within(() => {
+        cy.findByRole("row", { name: /MBQL transform/i }).click();
+      });
+
+      cy.findByRole("region", { name: "Info" }).within(() => {
+        cy.findByRole("group", { name: "Checkpoint to" }).within(() => {
+          cy.findByText(/30/).should("be.visible");
+        });
+      });
+
+      cy.log(
+        "add one element to the source table and run incremental transform again",
+      );
+      H.queryWritableDB(
+        'INSERT INTO "Schema A"."Animals" (name, score) VALUES (\'NewRow\', 31)',
+      );
+
+      cy.go("back");
+      H.DataStudio.Transforms.runTab().click();
+      H.runTransformFromUiAndWaitForStatus("succeeded");
+
+      cy.log(
+        "verify the new element was picked up in the incremental transfer",
+      );
+      cy.findByRole("link", { name: "See all runs" }).click();
+      cy.findByRole("treegrid", { name: "Transform runs" }).within(() => {
+        cy.findAllByRole("row", { name: /MBQL transform/i })
+          .first()
+          .click();
+      });
+      cy.findByRole("region", { name: "Info" }).within(() => {
+        cy.findByRole("group", { name: "Checkpoint from" }).within(() => {
+          cy.findByText(/30/).should("be.visible");
+        });
+        cy.findByRole("group", { name: "Checkpoint to" }).within(() => {
+          cy.findByText(/31/).should("be.visible");
+        });
+      });
+
+      cy.log("go to Transform Settings and reset checkpoint");
+      cy.go("back");
+      H.DataStudio.Transforms.settingsTab().click();
+      cy.findByRole("group", { name: /Last processed/i }).within(() => {
+        cy.findByText(/31/).should("exist");
+      });
+      cy.button("Reprocess all data").click();
+      H.modal().within(() => {
+        cy.button("Reprocess on next run").click();
+      });
+      cy.wait("@resetCheckpoint");
+      H.undoToast().should("contain.text", "Checkpoint has been reset");
+
+      cy.log(
+        "go to Runs tab, run transform again and check new run has checkpoint to 31",
+      );
+      H.DataStudio.Transforms.runTab().click();
+      H.runTransformFromUiAndWaitForStatus("succeeded");
+      cy.findByRole("link", { name: "See all runs" }).click();
+      cy.findByRole("treegrid", { name: "Transform runs" }).within(() => {
+        cy.findAllByRole("row", { name: /MBQL transform/i })
+          .first()
+          .click();
+      });
+      cy.findByRole("region", { name: "Info" }).within(() => {
+        cy.findByRole("group", { name: "Checkpoint to" }).within(() => {
+          cy.findByText(/31/).should("be.visible");
+        });
+        cy.findByRole("group", { name: "Checkpoint from" }).should("not.exist");
+      });
+    });
+
+    it(
+      "should be able to create and run a Python incremental transform",
+      { tags: ["@python"] },
+      () => {
+        H.setPythonRunnerSettings();
+        cy.log("create a new transform");
+        visitTransformListPage();
+        cy.button("Create a transform").click();
+        H.popover().findByText("Python script").click();
+
+        H.expectUnstructuredSnowplowEvent({
+          event: "transform_create",
+          event_detail: "python",
+        });
+
+        cy.findByTestId("python-transform-top-bar")
+          .findByText("Writable Postgres12")
+          .click();
+        H.popover().findByText(DB_NAME).click();
+
+        getPythonDataPicker()
+          .findByRole("button", { name: "Select a table…" })
+          .click();
+        H.entityPickerModal().findByText(SOURCE_TABLE).click();
+
+        H.PythonEditor.clear().paste(
+          `import pandas as pd
+
+def transform(animals):
+    return pd.DataFrame([{"name": "test", "score": 0}])`,
+        );
+
+        getQueryEditor().button("Save").click();
+
+        H.modal().within(() => {
+          cy.findByLabelText("Name").clear().type("Python transform");
+          cy.findByLabelText("Table name").clear().type(TARGET_TABLE);
+          cy.findByRole("switch", {
+            name: /Only process new data/i,
+          }).click({ force: true });
+          cy.button("Save").click();
+          cy.wait("@createTransform").then(({ response }) => {
+            const transformId = response?.body?.id;
+            expect(response?.statusCode).to.equal(200);
+            expect(transformId).to.be.a("number");
+          });
+        });
+
+        cy.location("pathname", { timeout: TRANSFORM_DETAIL_TIMEOUT }).should(
+          "match",
+          /^\/data-studio\/transforms\/\d+$/,
+        );
+        cy.findByTestId("transforms-header", {
+          timeout: TRANSFORM_DETAIL_TIMEOUT,
+        }).should("be.visible");
+
+        cy.log("run the transform");
+        H.DataStudio.Transforms.runTab().click();
+        H.runTransformFromUiAndWaitForStatus("succeeded", {
+          timeout: PYTHON_TRANSFORM_RUN_TIMEOUT,
+        });
+        H.expectUnstructuredSnowplowEvent({
+          event: "transform_trigger_manual_run",
+        });
+
+        cy.findByRole("link", { name: "See all runs" }).click();
+
+        cy.findByRole("treegrid", { name: "Transform runs" }).within(() => {
+          cy.findByRole("row", { name: /Python transform/i }).click();
+        });
+
+        cy.findByRole("region", { name: "Info" }).within(() => {
+          cy.findByRole("group", { name: "Checkpoint to" }).within(() => {
+            cy.findByText(/30/).should("be.visible");
+          });
+        });
+
+        cy.log(
+          "add one element to the source table and run incremental transform again",
+        );
+        H.queryWritableDB(
+          'INSERT INTO "Schema A"."Animals" (name, score) VALUES (\'NewRow\', 31)',
+        );
+
+        cy.go("back");
+        H.DataStudio.Transforms.runTab().click();
+        H.runTransformFromUiAndWaitForStatus("succeeded", {
+          timeout: PYTHON_TRANSFORM_RUN_TIMEOUT,
+        });
+
+        cy.log(
+          "verify the new element was picked up in the incremental transfer",
+        );
+        cy.findByRole("link", { name: "See all runs" }).click();
+        cy.findByRole("treegrid", { name: "Transform runs" }).within(() => {
+          cy.findAllByRole("row", { name: /Python transform/i })
+            .first()
+            .click();
+        });
+        cy.findByRole("region", { name: "Info" }).within(() => {
+          cy.findByRole("group", { name: "Checkpoint from" }).within(() => {
+            cy.findByText(/30/).should("be.visible");
+          });
+          cy.findByRole("group", { name: "Checkpoint to" }).within(() => {
+            cy.findByText(/31/).should("be.visible");
+          });
+        });
+
+        cy.log("go to Transform Settings and reset checkpoint");
+        cy.go("back");
+        H.DataStudio.Transforms.settingsTab().click();
+        cy.findByRole("group", { name: /Last processed/i }).within(() => {
+          cy.findByText(/31/).should("exist");
+        });
+        cy.button("Reprocess all data").click();
+        H.modal().within(() => {
+          cy.button("Reprocess on next run").click();
+        });
+        cy.wait("@resetCheckpoint");
+        H.undoToast().should("contain.text", "Checkpoint has been reset");
+
+        cy.log(
+          "go to Runs tab, run transform again and check new run has checkpoint to 31",
+        );
+        H.DataStudio.Transforms.runTab().click();
+        H.runTransformFromUiAndWaitForStatus("succeeded", {
+          timeout: PYTHON_TRANSFORM_RUN_TIMEOUT,
+        });
+        cy.findByRole("link", { name: "See all runs" }).click();
+        cy.findByRole("treegrid", { name: "Transform runs" }).within(() => {
+          cy.findAllByRole("row", { name: /Python transform/i })
+            .first()
+            .click();
+        });
+        cy.findByRole("region", { name: "Info" }).within(() => {
+          cy.findByRole("group", { name: "Checkpoint to" }).within(() => {
+            cy.findByText(/31/).should("be.visible");
+          });
+          cy.findByRole("group", { name: "Checkpoint from" }).should(
+            "not.exist",
+          );
+        });
+      },
+    );
+
+    it("should be able to create and run a native SQL incremental transform", () => {
+      const SCHEMA_B = "Schema B";
+      cy.log("create a new transform");
+      visitTransformListPage();
+      cy.button("Create a transform").click();
+      H.popover().findByText("SQL query").click();
+
+      H.expectUnstructuredSnowplowEvent({
+        event: "transform_create",
+        event_detail: "native",
+      });
+
+      H.popover().findByText(DB_NAME).click();
+      H.NativeEditor.type("SELECT * FROM {{t}}", {
+        allowFastSet: true,
+      }).blur();
+
+      cy.log("configure table variable for incremental support");
+      cy.findByTestId("native-query-top-bar")
+        .findByLabelText("Variables")
+        .click();
+      editorSidebar().findByLabelText("Variable type").click();
+      H.popover().findByText("Table").click();
+      H.popover().findByText(SCHEMA_B).click();
+      H.popover().findByText(SOURCE_TABLE).click();
+
+      getQueryEditor().button("Save").click();
+
+      H.modal().within(() => {
+        cy.findByLabelText("Name").clear().type("SQL transform");
+        cy.findByLabelText("Table name").clear().type(TARGET_TABLE);
+        cy.findByRole("switch", {
+          name: /Only process new data/i,
+        }).click({ force: true });
+        cy.button("Save").click();
+        cy.wait("@createTransform");
+      });
+
+      cy.log("run the transform");
+      H.DataStudio.Transforms.runTab().click();
+      H.runTransformFromUiAndWaitForStatus("succeeded");
+      H.expectUnstructuredSnowplowEvent({
+        event: "transform_trigger_manual_run",
+      });
+
+      cy.findByRole("link", { name: "See all runs" }).click();
+      cy.findByRole("treegrid", { name: "Transform runs" }).within(() => {
+        cy.findByRole("row", { name: /SQL transform/i }).click();
+      });
+
+      cy.findByRole("region", { name: "Info" }).within(() => {
+        cy.findByRole("group", { name: "Checkpoint to" }).within(() => {
+          cy.findByText(/30/).should("be.visible");
+        });
+      });
+
+      cy.log(
+        "add one element to the source table and run incremental transform again",
+      );
+      H.queryWritableDB(
+        `INSERT INTO "${SCHEMA_B}"."Animals" (name, score) VALUES (\'NewRow\', 31)`,
+      );
+
+      cy.go("back");
+      H.DataStudio.Transforms.runTab().click();
+      H.runTransformFromUiAndWaitForStatus("succeeded");
+
+      cy.log(
+        "verify the new element was picked up in the incremental transfer",
+      );
+      cy.findByRole("link", { name: "See all runs" }).click();
+      cy.findByRole("treegrid", { name: "Transform runs" }).within(() => {
+        cy.findAllByRole("row", { name: /SQL transform/i })
+          .first()
+          .click();
+      });
+      cy.findByRole("region", { name: "Info" }).within(() => {
+        cy.findByRole("group", { name: "Checkpoint from" }).within(() => {
+          cy.findByText(/30/).should("be.visible");
+        });
+        cy.findByRole("group", { name: "Checkpoint to" }).within(() => {
+          cy.findByText(/31/).should("be.visible");
+        });
+      });
+
+      cy.log("go to Transform Settings and reset checkpoint");
+      cy.go("back");
+      H.DataStudio.Transforms.settingsTab().click();
+      cy.findByRole("group", { name: /Last processed/i }).within(() => {
+        cy.findByText(/31/).should("exist");
+      });
+      cy.button("Reprocess all data").click();
+      H.modal().within(() => {
+        cy.button("Reprocess on next run").click();
+      });
+      cy.wait("@resetCheckpoint");
+      H.undoToast().should("contain.text", "Checkpoint has been reset");
+
+      cy.log(
+        "go to Runs tab, run transform again and check new run has checkpoint to 31",
+      );
+      H.DataStudio.Transforms.runTab().click();
+      H.runTransformFromUiAndWaitForStatus("succeeded");
+      cy.findByRole("link", { name: "See all runs" }).click();
+      cy.findByRole("treegrid", { name: "Transform runs" }).within(() => {
+        cy.findAllByRole("row", { name: /SQL transform/i })
+          .first()
+          .click();
+      });
+      cy.findByRole("region", { name: "Info" }).within(() => {
+        cy.findByRole("group", { name: "Checkpoint to" }).within(() => {
+          cy.findByText(/31/).should("be.visible");
+        });
+        cy.findByRole("group", { name: "Checkpoint from" }).should("not.exist");
+      });
+    });
+  });
+});
+
+describe("scenarios > data-studio > transforms > template tags", () => {
+  beforeEach(() => {
+    H.restore("postgres-writable");
+    H.resetTestTable({ type: "postgres", table: "many_schemas" });
+    cy.signInAsAdmin();
+    H.activateToken("pro-self-hosted");
+    H.updateSetting("transforms-enabled", true);
+    H.resyncDatabase({ dbId: WRITABLE_DB_ID, tableName: SOURCE_TABLE });
+
+    cy.intercept("PUT", "/api/transform/*").as("updateTransform");
+  });
+
+  it("should be possible to use template tags in an SQL transform, and the data reference, snippets and multiple template tags in a new SQL transform", () => {
+    H.createTestNativeQuery({
+      database: WRITABLE_DB_ID,
+      query: "SELECT 1",
+    })
+      .then((query) =>
+        H.createTransform({
+          name: "SQL transform",
+          source: {
+            type: "query",
+            query,
+          },
+          target: {
+            type: "table",
+            database: WRITABLE_DB_ID,
+            name: TARGET_TABLE,
+            schema: TARGET_SCHEMA,
+          },
+        }),
+      )
+      .then(({ body: transform }) => {
+        cy.visit(`/data-studio/transforms/${transform.id}`);
+      });
+
+    function testSimpleTemplateTag(
+      name: string,
+      type: string,
+      setDefaultValue: () => void,
+    ) {
+      H.DataStudio.Transforms.clickEditDefinition();
+
+      H.NativeEditor.clear()
+        .type(`SELECT {{ ${name} }}`, {
+          allowFastSet: true,
+        })
+        .blur();
+
+      cy.findByTestId("native-query-top-bar")
+        .findByLabelText("Variables")
+        .click();
+
+      editorSidebar().findByLabelText("Variable type").click();
+      H.popover().findByText(type).click();
+
+      cy.log(
+        "try saving transform, an error is shown about missing parameters",
+      );
+      getQueryEditor().button("Save").should("be.enabled").click();
+      cy.wait("@updateTransform");
+      H.undoToast()
+        .should("contain.text", "missing required parameters")
+        .icon("close")
+        .click();
+
+      assertNoParameterSettingsAreVisible();
+
+      editorSidebar()
+        .findByText("Always require a value")
+        .scrollIntoView()
+        .should("be.visible")
+        .click();
+
+      getQueryEditor().button("Save").should("be.disabled");
+
+      editorSidebar().findByText("Default value").scrollIntoView();
+      setDefaultValue();
+
+      getQueryEditor().button("Save").should("be.enabled").click();
+      cy.wait("@updateTransform");
+      H.undoToast()
+        .should("have.text", "Transform query updated")
+        .icon("close")
+        .click();
+      assertIsTransformRunnable();
+    }
+
+    function testFieldTemplateTag() {
+      H.DataStudio.Transforms.clickEditDefinition();
+
+      H.NativeEditor.clear()
+        .type('SELECT * from "Schema A"."Animals" WHERE {{ dim }}', {
+          allowFastSet: true,
+        })
+        .blur();
+
+      cy.findByTestId("native-query-top-bar")
+        .findByLabelText("Variables")
+        .click();
+
+      editorSidebar().findByLabelText("Variable type").click();
+      H.popover().findByText("Field Filter").click();
+
+      H.popover().findByText("Schema a").click();
+      H.popover().findByText("Animals").click();
+      H.popover().findByText("Score").click();
+
+      assertNoParameterSettingsAreVisible();
+
+      editorSidebar()
+        .findByText("Always require a value")
+        .scrollIntoView()
+        .should("be.visible")
+        .click();
+
+      getQueryEditor().button("Save").should("be.disabled");
+
+      editorSidebar()
+        .findByText("Enter a default value…")
+        .scrollIntoView()
+        .click();
+
+      H.popover().within(() => {
+        cy.findByText("10").click();
+        cy.button("Update filter").click();
+      });
+
+      cy.log("saving works");
+      getQueryEditor().button("Save").should("be.enabled").click();
+      cy.wait("@updateTransform");
+      H.undoToast()
+        .should("have.text", "Transform query updated")
+        .icon("close")
+        .click();
+      assertIsTransformRunnable();
+    }
+
+    function testTableTemplateTag() {
+      H.DataStudio.Transforms.clickEditDefinition();
+
+      H.NativeEditor.clear()
+        .type("SELECT * from {{ table }}", { allowFastSet: true })
+        .blur();
+
+      cy.findByTestId("native-query-top-bar")
+        .findByLabelText("Variables")
+        .click();
+
+      editorSidebar().findByLabelText("Variable type").click();
+      H.popover().findByText("Table").click();
+
+      H.popover().findByText("Schema a").click();
+      H.popover().findByText("Animals").click();
+
+      assertNoParameterSettingsAreVisible();
+
+      getQueryEditor().button("Save").should("be.enabled").click();
+      cy.wait("@updateTransform");
+      H.undoToast()
+        .should("have.text", "Transform query updated")
+        .icon("close")
+        .click();
+      assertIsTransformRunnable();
+    }
+
+    testSimpleTemplateTag("text", "Text", () =>
+      editorSidebar()
+        .findByPlaceholderText("Enter a default value…")
+        .type("Foo"),
+    );
+    testSimpleTemplateTag("number", "Number", () =>
+      editorSidebar()
+        .findByPlaceholderText("Enter a default value…")
+        .type("42"),
+    );
+    testSimpleTemplateTag("bool", "Boolean", () => {
+      editorSidebar()
+        .findByText("Enter a default value…")
+        .scrollIntoView()
+        .click();
+      H.popover().button("Add filter").click();
+    });
+    testSimpleTemplateTag("date", "Date", () => {
+      editorSidebar().findByText("Select a default value…").click();
+      H.popover().button("Add filter").click();
+    });
+    testFieldTemplateTag();
+    testTableTemplateTag();
+
+    H.createSnippet({
+      name: "snippet1",
+      content: "'foo'",
+    });
+
+    cy.log("create a new transform");
+    visitTransformListPage();
+    cy.button("Create a transform").click();
+    H.popover().findByText("SQL query").click();
+    H.popover().findByText(DB_NAME).click();
+
+    cy.log("open the data reference");
+    cy.findByTestId("native-query-editor-action-buttons")
+      .findByLabelText("Learn about your data")
+      .click();
+
+    editorSidebar()
+      .should("be.visible")
+      .within(() => {
+        cy.log("The current database should be opened by default");
+        cy.findByText("Writable Postgres12").should("be.visible");
+        cy.findByText("Data Reference").should("not.exist");
+      });
+
+    cy.findByTestId("native-query-editor-action-buttons")
+      .findByLabelText("Learn about your data")
+      .click();
+
+    editorSidebar().should("not.exist");
+
+    cy.log("insert a snippet");
+    cy.findByTestId("native-query-editor-action-buttons")
+      .findByLabelText("SQL Snippets")
+      .click();
+
+    editorSidebar()
+      .should("be.visible")
+      .within(() => {
+        cy.findByText("snippet1").should("be.visible");
+        cy.icon("snippet").click();
+      });
+
+    H.NativeEditor.value().should("eq", "{{snippet: snippet1}}");
+
+    cy.findByTestId("native-query-editor-action-buttons")
+      .findByLabelText("SQL Snippets")
+      .click();
+
+    editorSidebar().should("not.exist");
+
+    cy.findByTestId("native-query-editor-action-buttons")
+      .findByLabelText("Preview the query")
+      .click();
+
+    H.modal().findByText("'foo'").should("be.visible");
+    cy.realPress("Escape");
+    H.modal().should("not.exist");
+
+    cy.log("create a new transform without picking a database");
+    visitTransformListPage();
+    cy.button("Create a transform").click();
+    H.popover().findByText("SQL query").click();
+
+    cy.log("Add a query with multiple template tags");
+    H.NativeEditor.clear()
+      .type(
+        'SELECT * from "Schema A"."Animals" WHERE name = {{ name }} AND score > {{ min_score }}',
+        { allowFastSet: true },
+      )
+      .blur();
+
+    cy.log("saving does not work out of the box");
+    getQueryEditor().button("Save").click();
+    H.modal().within(() => {
+      cy.findByPlaceholderText("My Great Transform").type("Foo");
+      cy.button("Save").click();
+      cy.findByText(/missing required parameters/i).should("be.visible");
+      cy.button("Back").click();
+    });
+
+    cy.log("Open the variables sidebar");
+    cy.findByTestId("native-query-top-bar")
+      .findByLabelText("Variables")
+      .click();
+
+    editorSidebar()
+      .findAllByText("Always require a value")
+      .should("have.length", 2)
+      .eq(0)
+      .scrollIntoView()
+      .click();
+
+    editorSidebar()
+      .findAllByText("Always require a value")
+      .should("have.length", 2)
+      .eq(1)
+      .scrollIntoView()
+      .click();
+
+    getQueryEditor().button("Save").should("be.disabled");
+
+    cy.log("Configure the first template tag default");
+    editorSidebar()
+      .findAllByPlaceholderText("Enter a default value…")
+      .should("have.length", 2)
+      .eq(0)
+      .type("Default Name");
+
+    getQueryEditor().button("Save").should("be.disabled");
+
+    cy.log("Configure the second template tag");
+    editorSidebar()
+      .findAllByLabelText("Variable type")
+      .should("have.length", 2)
+      .eq(1)
+      .click();
+    H.popover().findByText("Number").click();
+    editorSidebar()
+      .findAllByPlaceholderText("Enter a default value…")
+      .should("have.length", 2)
+      .eq(1)
+      .type("42");
+
+    cy.log("Save the transform with all template tags configured");
+    getQueryEditor().button("Save").should("be.enabled").click();
+    H.modal().within(() => {
+      cy.findByPlaceholderText("My Great Transform").type("Foo");
+      cy.button("Save").click();
+    });
+    assertIsTransformRunnable();
+  });
+});
+
+describe("scenarios > data studio > transforms > python library", () => {
+  beforeEach(() => {
+    H.restore("postgres-writable");
+    H.resetTestTable({ type: "postgres", table: "many_schemas" });
+    H.resetSnowplow();
+    cy.signInAsAdmin();
+    H.activateToken("pro-self-hosted");
+    H.updateSetting("transforms-enabled", true);
+    // Python library row only appears when we have at least one transform
+    H.createSqlTransform({
+      sourceQuery: "SELECT 1",
+      targetTable: "table_a",
+      targetSchema: "Schema A",
+    });
+  });
+
+  afterEach(() => {
+    H.expectNoBadSnowplowEvents();
+  });
+
+  it("should allow editing the python library", () => {
+    H.DataStudio.Transforms.visit();
+    H.DataStudio.Transforms.list()
+      .findByText("Python library")
+      .should("be.visible");
+    cy.findByRole("link", { name: /Python library/ }).click();
+
+    cy.url().should("include", "/data-studio/transforms/library/common.py");
+    H.DataStudio.PythonLibrary.header().should("be.visible");
+    H.DataStudio.PythonLibrary.editor().should("be.visible");
+
+    cy.log("make sure placeholder with help comment is displayed");
+    H.DataStudio.PythonLibrary.editor()
+      .findByText(/# This is your Python library/)
+      .should("be.visible");
+    H.DataStudio.PythonLibrary.editor()
+      .findByText(/# You can add functions and classes here/)
+      .should("be.visible");
+
+    cy.log("modify and save the python library");
+    H.DataStudio.PythonLibrary.editor()
+      .findByRole("textbox")
+      .click()
+      .realType("print('hello world')");
+
+    cy.findByRole("button", { name: "Save" }).should("be.visible").click();
+
+    H.undoToast()
+      .findByText(/Python library saved/)
+      .should("be.visible");
+
+    cy.log("refresh the page and check the content is persisted");
+    cy.reload();
+
+    H.DataStudio.PythonLibrary.editor()
+      .findByText(/hello world/)
+      .should("be.visible");
+
+    cy.log("replace the library content and save it");
+    H.PythonEditor.clear().type(
+      dedent`
+      def useful_calculation(a, b):
+      return a + b
+    `,
+    );
+    H.DataStudio.PythonLibrary.header().findByText("Save").click();
+    H.undoToast()
+      .findByText(/Python library saved/)
+      .should("be.visible");
+
+    cy.log("the contents should be saved properly");
+    cy.reload();
+    H.PythonEditor.value().should(
+      "eq",
+      dedent`
+      def useful_calculation(a, b):
+          return a + b
+      `,
+    );
+
+    cy.log("reverting the changes should be possible");
+    H.PythonEditor.clear().type("# oops");
+    H.DataStudio.PythonLibrary.header().findByText("Revert").click();
+    H.PythonEditor.value().should(
+      "eq",
+      dedent`
+      def useful_calculation(a, b):
+          return a + b
+      `,
+    );
+  });
+});
+
+describe("scenarios > admin > transforms > reproductions", () => {
+  beforeEach(() => {
+    H.restore("postgres-writable");
+    H.resetTestTable({ type: "postgres", table: "many_schemas" });
+    cy.signInAsAdmin();
+    H.activateToken("pro-self-hosted");
+    H.updateSetting("transforms-enabled", true);
+    H.resyncDatabase({ dbId: WRITABLE_DB_ID, tableName: SOURCE_TABLE });
+  });
+
+  it("should not crash the MiniPicker with lots of hidden items (GDGT-1776)", () => {
+    const ITEMS_COUNT = 1000;
+
+    cy.intercept("GET", "/api/collection/root/items*", {
+      statusCode: 200,
+      body: {
+        data: Array.from({ length: ITEMS_COUNT }).map((_value, index) => {
+          return createMockSearchResult({
+            id: index + 1,
+            model: "table",
+          });
+        }),
+        limit: null,
+        models: [
+          "card",
+          "collection",
+          "dashboard",
+          "dataset",
+          "document",
+          "metric",
+          "pulse",
+          "table",
+          "timeline",
+        ],
+        offset: null,
+        total: ITEMS_COUNT,
+      },
+    }).as("rootCollectionItems");
+
+    visitTransformListPage();
+    cy.button("Create a transform").click();
+    H.popover().findByText("Query builder").click();
+    H.popover().findByText("Our analytics").click();
+    cy.wait("@rootCollectionItems");
+
+    H.miniPicker().should("be.visible");
+    cy.findByTestId("loading-indicator").should("not.exist");
+    H.main().findByText("Something’s gone wrong").should("not.exist");
+    cy.button("Cancel").should("be.visible");
+  });
+
+  // createAndRunSqlTransform waits for any succeeded run, so the metabase#69904
+  // part must run before any other transform run.
+  it("should scroll a long read-only SQL definition and open a table of a deleted transform (UXW-3160, metabase#69904)", () => {
+    cy.log(
+      "let the read-only definition view scroll to the last line of a long SQL transform (UXW-3160)",
+    );
+    const lastLineMarker = "-- UXW_3160_LAST_LINE";
+    const longSql =
+      "SELECT\n  " +
+      Array.from({ length: 80 }, (_, i) => `'col_${i}' AS col_${i}`).join(
+        ",\n  ",
+      ) +
+      `\n${lastLineMarker}`;
+
+    H.createSqlTransform({
+      name: "Long SQL transform",
+      sourceQuery: longSql,
+      targetTable: "uxw_3160_target",
+      targetSchema: "public",
+      visitTransform: true,
+    });
+
+    cy.get(".cm-scroller").then(($el) => {
+      const scroller = $el[0];
+      scroller.scrollTop = scroller.scrollHeight;
+    });
+
+    cy.get(".cm-scroller").should(($el) => {
+      const rect = $el[0].getBoundingClientRect();
+      expect(rect.bottom).to.be.at.most(Cypress.config("viewportHeight"));
+    });
+
+    cy.get(".cm-scroller").findByText(lastLineMarker).should("be.visible");
+
+    cy.log(
+      "do not crash the app when opening a table created by a deleted transform (metabase#69904)",
+    );
+    const TRANSFORM_TARGET_TABLE = "deleted_transform_table";
+
+    H.createAndRunSqlTransform({
+      name: "Transform to delete",
+      sourceQuery: "SELECT 1 AS answer",
+      targetTable: TRANSFORM_TARGET_TABLE,
+      targetSchema: "public",
+    }).then(({ transformId }) => {
+      cy.request("DELETE", `/api/transform/${transformId}`);
+
+      H.getTableId({
+        databaseId: WRITABLE_DB_ID,
+        name: TRANSFORM_TARGET_TABLE,
+      }).then((tableId) => {
+        H.DataModel.visitDataStudio({
+          databaseId: WRITABLE_DB_ID,
+          schemaId: `${WRITABLE_DB_ID}:public`,
+          tableId,
+        });
+      });
+
+      H.DataModel.TableSection.get()
+        .findByText("Transform does not exist anymore")
+        .should("be.visible");
+    });
+  });
+});
+
+function editorSidebar() {
+  return cy.findByTestId("editor-sidebar");
+}
+
+function assertIsTransformRunnable() {
+  H.DataStudio.Transforms.runTab().click();
+  H.runTransformFromUiAndWaitForStatus("succeeded");
+  H.DataStudio.Transforms.definitionTab().click();
+}
+
+function assertNoParameterSettingsAreVisible() {
+  editorSidebar().within(() => {
+    cy.findByLabelText("Variable type").should("exist");
+    cy.findByText("How should users filter on this variable?").should(
+      "not.exist",
+    );
+    cy.findByText("People can pick").should("not.exist");
+    cy.findByText("Time grouping options").should("not.exist");
+    cy.findByText("Parameter widget label").should("not.exist");
+    cy.findByText("Filter widget label").should("not.exist");
+  });
+}

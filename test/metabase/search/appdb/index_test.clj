@@ -1,0 +1,987 @@
+(ns metabase.search.appdb.index-test
+  {:clj-kondo/config '{:linters {:deprecated-var {:exclude {metabase.test.data/mbql-query {:namespaces [metabase.search.appdb.index-test]}}}}}}
+  (:require
+   [clojure.core.memoize :as memoize]
+   [clojure.test :refer :all]
+   [java-time.api :as t]
+   [metabase.app-db.core :as mdb]
+   [metabase.config.core :as config]
+   [metabase.global-system.mutable-component :as mc]
+   [metabase.indexed-entities.models.model-index :as model-index]
+   [metabase.lib.core :as lib]
+   [metabase.lib.metadata :as lib.metadata]
+   [metabase.queries.models.card :as card]
+   [metabase.search.appdb.index :as search.index]
+   [metabase.search.appdb.specialization.api :as specialization]
+   [metabase.search.appdb.specialization.mysql :as search.mysql]
+   [metabase.search.core :as search]
+   [metabase.search.db :as search.db]
+   [metabase.search.engine :as search.engine]
+   [metabase.search.ingestion :as search.ingestion]
+   [metabase.search.models.search-index-metadata :as search-index-metadata]
+   [metabase.search.spec :as search.spec]
+   [metabase.search.task.search-index :as search.task]
+   [metabase.search.test-util :as search.tu]
+   [metabase.search.util :as u.search]
+   [metabase.test :as mt]
+   [metabase.test.fixtures :as fixtures]
+   [metabase.util :as u]
+   [metabase.util.connection :as u.conn]
+   [metabase.util.json :as json]
+   [metabase.warehouses.models.database :as database]
+   [toucan2.core :as t2]))
+
+(set! *warn-on-reflection* true)
+
+(use-fixtures :once (fixtures/initialize :db :test-users))
+
+(defmacro ^:private with-temp-index-version
+  "Run `body` under index version `version`, then drop its metadata rows and any tables they tracked."
+  [version & body]
+  `(let [version# ~version]
+     (binding [search.spec/*testing-only-index-version-hash* version#]
+       (try
+         ~@body
+         (finally
+           (t2/delete! :model/SearchIndexMetadata :version version#)
+           (search.index/delete-obsolete-tables!))))))
+
+(defn- index-hits [term]
+  (count (search.index/search term)))
+
+(defn- index-names
+  "The names of the entities the index matches for `term`."
+  [term]
+  (into #{} (map second) (search.index/search term)))
+
+(defn- now []
+  ;; Truncate to milliseconds as precision may be lost when roundtripping to the database.
+  (t/truncate-to (t/offset-date-time) :millis))
+
+(defmacro with-fulltext-filtering [& body]
+  `(case (mdb/db-type)
+     :postgres
+     (do ~@body)
+     :h2
+     ;; Fulltext features not supported
+     nil
+     ;; MySQL has separate coverage for its linguistic differences.
+     :mysql nil))
+
+;; These helpers only mutate the temp local AppDb.
+;; TODO make this a :once fixture so that we avoid so much setup and tear down
+(defmacro with-index
+  "Ensure a clean, small index."
+  [& body]
+  `(search.tu/with-temp-index-table
+     (binding [search.ingestion/*force-sync* true]
+       (mt/dataset ~(symbol "test-data")
+         ;; Sneaky trick so make sure we have a user with ID 1
+         (mt/with-temp [:model/User       {}            (when-not (t2/exists? :model/User 1) {:id 1})
+                        :model/Collection {col-id# :id} {:name "Collection"}
+                        :model/Card       {}            {:name "Customer Satisfaction"          :collection_id col-id#}
+                        :model/Card       {}            {:name "The Latest Revenue Projections" :collection_id col-id#}
+                        :model/Card       {}            {:name "Projected Revenue"              :collection_id col-id#}
+                        :model/Card       {}            {:name "Employee Satisfaction"          :collection_id col-id#}
+                        :model/Card       {}            {:name "Projected Satisfaction"         :collection_id col-id#}
+                        :model/Card       {}            {:name "Organization Reference"         :collection_id col-id#}
+                        ;; this is to show off that our storage can give false positives (stemming etc)
+                        :model/Card       {}            {:name "Nobody Expects Organi"          :collection_id col-id#}
+                        :model/Database   {db-id# :id}  {:name "Indexed Database"}
+                        :model/Table      {}            {:name "Indexed Table", :db_id db-id#}]
+           (search.engine/reindex! :search.engine/appdb {:in-place? true})
+           ~@body)))))
+
+(deftest idempotent-test
+  (with-index
+    (let [count-rows  (fn [] (t2/count (search.index/active-table)))
+          rows-before (count-rows)]
+      (search.engine/reindex! :search.engine/appdb {:in-place? true})
+      (is (= rows-before (count-rows))))))
+
+(deftest incremental-update-test
+  (let [fulltext? (= :postgres (mdb/db-type))]
+    (with-index
+      (testing "The index is updated when models change"
+        ;; Has a second entry is "Revenue Project(ions)", when using English dictionary
+        (is (= (if fulltext? 2 1) (count (search.index/search "Projected Revenue"))))
+        (is (= 0 (count (search.index/search "Protected Avenue"))))
+        (card/update-cards! [{:id (t2/select-one-pk :model/Card :name "Projected Revenue") :name "Protected Avenue"}])
+        (is (= (if fulltext? 1 0) (count (search.index/search "Projected Revenue"))))
+        (is (= 1 (count (search.index/search "Protected Avenue"))))
+        ;; Delete hooks are remove for now, over performance concerns.
+       ;(t2/delete! :model/Card :name "Protected Avenue")
+        #_(is (= 0 #_1 (count (search.index/search "Projected Revenue"))))
+        #_(is (= 0 (count (search.index/search "Protected Avenue"))))))))
+
+(deftest related-update-test
+  (with-index
+    (testing "The index is updated when model dependencies change"
+      (let [index-table    (search.index/active-table)
+            table-id       (t2/select-one-pk :model/Table :name "Indexed Table")
+            legacy-input   #(-> (t2/select-one [index-table :legacy_input] :model "table" :model_id (str table-id))
+                                :legacy_input
+                                json/decode+kw)
+            db-id          (t2/select-one-fn :db_id :model/Table :id table-id)
+            db-name-fn     (comp :database_name legacy-input)
+            alternate-name (str (random-uuid))]
+        (is (= "Indexed Database" (db-name-fn)))
+        (database/update-databases! [{:id db-id :name alternate-name}])
+        (is (= alternate-name (db-name-fn)))))))
+
+(deftest partial-word-test
+  (with-index
+    (with-fulltext-filtering
+      (testing "It does not match partial words"
+        ;; does not include revenue
+        (is (= #{"venues"} (into #{} (comp (map second) (map u/lower-case-en)) (search.index/search "venue")))))
+      ;; no longer works without using the english dictionary
+      (testing "Unless their lexemes are matching"
+        (doseq [[a b] [["revenue" "revenues"]
+                       ["collect" "collection"]]]
+          (is (= (search.index/search a)
+                 (search.index/search b)))))
+      (testing "Or we match a completion of the final word"
+        (is (seq (search.index/search "sat")))
+        (is (seq (search.index/search "satisf")))
+        (is (seq (search.index/search "employee sat")))
+        (is (seq (search.index/search "satisfaction empl")))
+        (is (empty? (search.index/search "sat employee")))
+        (is (empty? (search.index/search "emp satisfaction")))))))
+
+(deftest either-test
+  (with-index
+    (with-fulltext-filtering
+      (testing "We get results for both terms"
+        (is (= 3 (index-hits "satisfaction")))
+        (is (<= 1 (index-hits "user"))))
+      (testing "But stop words are skipped"
+        (is (= 0 (index-hits "or")))
+        ;; stop words depend on a dictionary
+        (is (= #_0 3 (index-hits "its the satisfaction of it"))))
+      (testing "We can combine the individual results"
+        (is (= (+ (index-hits "satisfaction")
+                  (index-hits "user"))
+               (index-hits "satisfaction or user")))))))
+
+(deftest negation-test
+  (with-index
+    (with-fulltext-filtering
+      (testing "We can filter out results"
+        (is (= 3 (index-hits "satisfaction")))
+        (is (= 1 (index-hits "customer")))
+        (is (= 1 (index-hits "satisfaction and customer")))
+        (is (= 2 (index-hits "satisfaction -customer")))))))
+
+(defn- postgres-major-version
+  "The major version of the Postgres app DB."
+  []
+  (-> (t2/query-one ["SHOW server_version_num"]) :server_version_num parse-long (quot 10000)))
+
+(deftest phrase-test
+  (mt/with-dynamic-fn-redefs [u.search/tsv-language (constantly "english")]
+    (with-index
+      (with-fulltext-filtering
+        ;; Less matches without an english dictionary
+        (is (= #_2 3 (index-hits "projected")))
+        (is (= 2 (index-hits "revenue")))
+        (is (= #_1 2 (index-hits "projected revenue")))
+        (let [organ-cards #{"Nobody Expects Organi" "Organization Reference"}]
+          (testing "Simple dictionary allows searching for unstemmed words #60649"
+            (is (= organ-cards (index-names "organ")))
+            (is (= organ-cards (index-names "organi"))))
+          (testing "Before PostgreSQL 19 we get a false positive for 'Organi' here"
+            ;; Older stemmers reduce "organization" to "organ", a prefix of "Organi". PostgreSQL 19's gives "organiz".
+            (is (= (if (< (postgres-major-version) 19) organ-cards #{"Organization Reference"})
+                   (index-names "organization")))))
+        (testing "only sometimes do these occur sequentially in a phrase"
+          (is (= 1 (index-hits "\"projected revenue\""))))))))
+
+(defn ingest!
+  [model where-clause]
+  (#'search.engine/update!
+   :search.engine/appdb
+   (#'search.ingestion/query->documents
+    (#'search.ingestion/spec-index-reducible model where-clause))))
+
+(defn fetch [model & clauses]
+  (apply t2/select (search.index/active-table) :model model clauses))
+
+(defn fetch-one [model & clauses]
+  (apply t2/select-one (search.index/active-table) :model model clauses))
+
+(defn ingest-then-fetch!
+  [model entity-name]
+  (ingest! model [:= :this.name entity-name])
+  (fetch-one model :name entity-name))
+
+(def ^:parallel default-index-entity
+  {:model               nil
+   :model_id            nil
+   :name                nil
+   :official_collection nil
+   :database_id         nil
+   :pinned              nil
+   :view_count          nil
+   :collection_id       nil
+   :last_viewed_at      nil
+   :model_created_at    nil
+   :model_updated_at    nil
+   :dashboardcard_count nil
+   :last_edited_at      nil
+   :last_editor_id      nil
+   :verified            nil})
+
+(defn- index-entity
+  [entity]
+  (merge default-index-entity entity))
+
+(deftest card-complex-ingestion-test
+  (search.tu/with-temp-index-table
+    (doseq [[model-type card-type] [["card" "question"] ["dataset" "model"] ["metric" "metric"]]]
+      (testing (format "simple %s" model-type)
+        (let [card-name (mt/random-name)
+              yesterday (t/- (now) (t/days 1))]
+          (mt/with-temp [:model/Card {card-id :id} {:name         card-name
+                                                    :type         card-type
+                                                    :created_at   yesterday
+                                                    :updated_at   yesterday
+                                                    :last_used_at yesterday}]
+            (is (=? (index-entity
+                     {:model                    model-type
+                      :model_id                 (str card-id)
+                      :name                     card-name
+                      :official_collection      nil
+                      :database_id              (mt/id)
+                      :pinned                   false
+                      :view_count               0
+                      :collection_id            nil
+                      :dashboardcard_count      0
+                      :model_created_at         yesterday
+                      :model_updated_at         yesterday
+                      :last_viewed_at           yesterday
+                      :last_edited_at           nil
+                      :last_editor_id           nil
+                      :verified                 nil})
+                    (ingest-then-fetch! model-type card-name))))))
+      (testing (format "everything %s" model-type)
+        (let [card-name    (mt/random-name)
+              yesterday    (t/- (now) (t/days 1))
+              two-days-ago (t/- yesterday (t/days 1))]
+          (mt/with-temp
+            [:model/Collection    {coll-id :id}      {:name            "My collection"
+                                                      ;; :official_collection = true
+                                                      :authority_level "official"}
+             :model/Card          {card-id :id}      {:name                card-name
+                                                      :type                card-type
+                                                      :query_type          "query"
+                                                      ;; :database_id = (mt/id)
+                                                      :database_id         (mt/id)
+                                                      ;; :pinned = true
+                                                      :collection_position 1
+                                                      ;; :view_count = 42
+                                                      :view_count          42
+                                                      ;; :collection_id = coll-id
+                                                      :collection_id       coll-id
+                                                      ;; :last_viewed_at = yesterday
+                                                      :last_used_at        yesterday
+                                                      ;; :model_created_at = two-days-ago
+                                                      :created_at          two-days-ago
+                                                      ;; :model_updated_at = two-days-ago
+                                                      :updated_at          two-days-ago}
+
+             ;; :dashboardcard_count = 2
+             :model/Dashboard     {dashboard-id :id} {}
+             :model/DashboardCard _                  {:dashboard_id dashboard-id :card_id card-id}
+             :model/DashboardCard _                  {:dashboard_id dashboard-id :card_id card-id}
+
+             ;; :last_edited_at = yesterday
+             ;; :last_editor_id = rasta-id
+             :model/Revision      _                 {:model_id    card-id
+                                                     :model       "Card"
+                                                     :user_id     (mt/user->id :rasta)
+                                                     :most_recent true
+                                                     :timestamp   yesterday
+                                                     :object      {}}
+             ;; :verified = true
+             :model/ModerationReview _              {:moderated_item_type "card"
+                                                     :moderated_item_id   card-id
+                                                     :most_recent         true
+                                                     :status              "verified"
+                                                     :moderator_id        (mt/user->id :crowberto)}]
+            (is (=? (index-entity
+                     {:model                    model-type
+                      :model_id                 (str card-id)
+                      :name                     card-name
+                      :official_collection      true
+                      :database_id              (mt/id)
+                      :pinned                   true
+                      :view_count               42
+                      :collection_id            coll-id
+                      :last_viewed_at           yesterday
+                      :model_created_at         two-days-ago
+                      :model_updated_at         two-days-ago
+                      :dashboardcard_count      2
+                      :last_edited_at           yesterday
+                      :last_editor_id           (mt/user->id :rasta)
+                      :verified                 true})
+                    (ingest-then-fetch! model-type card-name)))))))))
+
+(deftest database-ingestion-test
+  (search.tu/with-temp-index-table
+    (let [db-name (mt/random-name)
+          yesterday (t/- (now) (t/days 1))]
+      (mt/with-temp [:model/Database {db-id :id} {:name       db-name
+                                                  :created_at yesterday
+                                                  :updated_at yesterday}]
+        (is (=? (index-entity
+                 {:model            "database"
+                  :model_id         (str db-id)
+                  :name             db-name
+                  :model_created_at yesterday
+                  :model_updated_at yesterday})
+                (ingest-then-fetch! "database" db-name)))))))
+
+(deftest table-ingestion-test
+  (search.tu/with-temp-index-table
+    (let [table-name (mt/random-name)
+          yesterday  (t/- (now) (t/days 1))]
+      (mt/with-temp [:model/Database {db-id :id} {}
+                     :model/Table {table-id :id} {:name       table-name
+                                                  ;; :view_count = 42
+                                                  :view_count 42
+                                                  ;; :database_id = db-id
+                                                  :db_id      db-id
+                                                  ;; :model_created_at = yesterday
+                                                  :created_at yesterday
+                                                  ;; :model_updated_at = yesterday
+                                                  :updated_at yesterday}]
+        (is (=? (index-entity
+                 {:model            "table"
+                  :model_id         (str table-id)
+                  :name             table-name
+                  :view_count       42
+                  :database_id      db-id
+                  :model_created_at yesterday
+                  :model_updated_at yesterday})
+                (ingest-then-fetch! "table" table-name)))))))
+
+(deftest collection-ingestion-test
+  (search.tu/with-temp-index-table
+    (let [collection-name (mt/random-name)
+          yesterday       (t/- (now) (t/days 1))]
+      (mt/with-temp [:model/Collection {coll-id :id} {:name collection-name
+                                                      ;; :authority_level = "official"
+                                                      :authority_level "official"
+                                                      ;; :archived = true
+                                                      :archived true
+                                                      ;; :model_created_at = yesterday
+                                                      :created_at yesterday}]
+        (is (=? (index-entity
+                 {:model            "collection"
+                  :model_id         (str coll-id)
+                  :collection_id    coll-id
+                  :name             collection-name
+                  :archived         true
+                  :model_created_at yesterday})
+                (ingest-then-fetch! "collection" collection-name)))))))
+
+(deftest action-ingestion-test
+  (search.tu/with-temp-index-table
+    (let [action-name (mt/random-name)
+          yesterday   (t/- (now) (t/days 1))]
+      (mt/with-temp [:model/Database   {db-id :id}     {}
+                     :model/Collection {coll-id :id}   {}
+                     :model/Card       {model-id :id}  {:type "model"
+                                                        ;; :collection_id = coll-id
+                                                        :collection_id coll-id}
+                     :model/Action     {action-id :id} {:name          action-name
+                                                        :type          "query"
+                                                        :collection_id coll-id
+                                                        :model_id      model-id
+                                                        ;; :model_created_at = yesterday
+                                                        :created_at yesterday
+                                                        ;; :model_updated_at = yesterday
+                                                        ;; :last_edited_at = yesterday
+                                                        :updated_at yesterday
+                                                        ;; :archived = true
+                                                        :archived true}
+                     :model/QueryAction _               {:dataset_query (assoc (mt/native-query {:query "select * from metabase"})
+                                                                               :database db-id)
+                                                         ;; :database_id = db-id
+                                                         :database_id   db-id
+                                                         :action_id     action-id}]
+        (is (=? (index-entity
+                 {:model            "action"
+                  :model_id         (str action-id)
+                  :name             action-name
+                  :collection_id    coll-id
+                  :model_created_at yesterday
+                  :model_updated_at yesterday
+                  :last_edited_at   yesterday
+                  :database_id      db-id})
+                (ingest-then-fetch! "action" action-name)))))))
+
+(deftest dashboard-ingestion-test
+  (search.tu/with-temp-index-table
+    (let [dashboard-name (mt/random-name)
+          yesterday      (t/- (now) (t/days 1))
+          two-days-ago   (t/- yesterday (t/days 1))]
+      (mt/with-temp [:model/Dashboard {dashboard-id :id} {:name       dashboard-name
+                                                          ;; :model_created_at = yesterday
+                                                          :created_at yesterday
+                                                          ;; :model_updated_at = yesterday
+                                                          :updated_at yesterday
+                                                          ;; :last_viewed_at = yesterday
+                                                          :last_viewed_at yesterday
+                                                          ;; :view_count = 42
+                                                          :view_count 42
+                                                          ;; :pinned = true
+                                                          :collection_position 2}
+                     :model/Revision  _                 {:model_id    dashboard-id
+                                                         :model       "Dashboard"
+                                                         ;; :last_editor_id = rasta-id
+                                                         :user_id     (mt/user->id :rasta)
+                                                         ;; :last_edited_at = two-days-ago
+                                                         :timestamp   two-days-ago
+                                                         :most_recent true
+                                                         :object      {}}]
+        (is (=? (index-entity
+                 {:model            "dashboard"
+                  :model_id         (str dashboard-id)
+                  :name             dashboard-name
+                  :model_created_at yesterday
+                  :model_updated_at yesterday
+                  :last_viewed_at   yesterday
+                  :view_count       42
+                  :pinned           true
+                  :last_editor_id   (mt/user->id :rasta)
+                  :last_edited_at   two-days-ago})
+                (ingest-then-fetch! "dashboard" dashboard-name)))))))
+
+(deftest segment-ingestion-test
+  (search.tu/with-temp-index-table
+    (let [segment-name (mt/random-name)
+          yesterday    (t/- (now) (t/days 1))]
+      (mt/with-temp [:model/Segment {segment-id :id} {:name       segment-name
+                                                      ;; :model_updated_at = yesterday
+                                                      :updated_at yesterday}]
+        (is (=? (index-entity
+                 {:model            "segment"
+                  :model_id         (str segment-id)
+                  :name             segment-name
+                  :database_id      (mt/id)
+                  :model_updated_at yesterday})
+                (ingest-then-fetch! "segment" segment-name)))))))
+
+(deftest indexed-entity-ingestion-test
+  (let [model-id (fn [miv] (str (:model_index_id miv) ":" (:model_pk miv)))]
+    (search.tu/with-temp-index-table
+      (mt/with-temp [:model/Collection      {coll-id :id} {}
+                     :model/Card            model         (assoc (mt/card-with-source-metadata-for-query
+                                                                  (mt/mbql-query products {:fields [$id $title]
+                                                                                           :limit  1}))
+                                                                 :type          "model"
+                                                                 :database_id   (mt/id)
+                                                                 :collection_id coll-id)
+                     :model/ModelIndex      model-index   {:model_id   (:id model)
+                                                           :pk_ref     (mt/$ids :products $id)
+                                                           :value_ref  (mt/$ids :products $title)
+                                                           :schedule   "0 0 0 * * *"
+                                                           :state      "initial"
+                                                           :creator_id (mt/user->id :rasta)}]
+        (model-index/add-values! model-index)
+        (let [miv (t2/select-one :model/ModelIndexValue :model_index_id (:id model-index))]
+          (testing "Adding values indexes them"
+            (is (=? [(index-entity
+                      {:model         "indexed-entity"
+                       :model_id      (model-id miv)
+                       :name          (:name miv)
+                       :database_id   (mt/id)
+                       :collection_id coll-id})]
+                    (fetch "indexed-entity" :name (:name miv)))))
+          (testing "Changing values syncs the index"
+            (t2/update! :model/Card :id (:id model) (update model :dataset_query (fn [query]
+                                                                                   (let [products-id (lib.metadata/field query (mt/id :products :id))]
+                                                                                     (-> query
+                                                                                         (lib/filter (lib/!= products-id (:model_pk miv))))))))
+            (model-index/add-values! model-index)
+            (let [miv2 (t2/select-one :model/ModelIndexValue :model_index_id (:id model-index))]
+              (is (=? [(index-entity
+                        {:model         "indexed-entity"
+                         :model_id      (model-id miv2)
+                         :name          (:name miv2)
+                         :database_id   (mt/id)
+                         :collection_id coll-id})]
+                      (fetch "indexed-entity" :model_id [:in [(model-id miv) (model-id miv2)]]))))))))))
+
+(deftest indexed-entity-last-test
+  (search.tu/with-temp-index-table
+    (mt/with-temp [:model/Collection      {coll-id :id} {}
+                   :model/Card            model         (assoc (mt/card-with-source-metadata-for-query
+                                                                (mt/mbql-query products {:fields [$id $title]
+                                                                                         :limit  1}))
+                                                               :type          "model"
+                                                               :database_id   (mt/id)
+                                                               :collection_id coll-id)
+                   :model/ModelIndex      model-index   {:model_id   (:id model)
+                                                         :pk_ref     (mt/$ids :products $id)
+                                                         :value_ref  (mt/$ids :products $title)
+                                                         :schedule   "0 0 0 * * *"
+                                                         :state      "initial"
+                                                         :creator_id (mt/user->id :rasta)}]
+      (model-index/add-values! model-index)
+      (is (= "indexed-entity" (:model (u/rlast (search.ingestion/searchable-documents))))))))
+
+(deftest ^:synchronized table-cleanup-test
+  (when (search/supports-index?)
+    ;; this test destroys the actual current index, regrettably
+    (let [related-table   :search_index_related_table_that_is_important
+          obsolete-tables [:search_index :search_index_next :search_index_retired :search_index__oh_so_random]]
+      (try
+        (doseq [tn (cons related-table obsolete-tables)]
+          (try
+            (search.index/create-table! tn)
+            ;; They might already exist
+            (catch Exception _)))
+        (testing "Given various obsolete search indexes"
+          (is (every? #'search.index/exists? (cons related-table obsolete-tables))))
+        (search.index/reset-index!)
+        (testing "We can create new index"
+          (is (#'search.index/exists? (search.index/active-table))))
+        (testing "... without destroying any related non-index tables"
+          (is (#'search.index/exists? related-table)))
+        (testing "... and we clear out all the obsolete tables"
+          (is (every? (comp not #'search.index/exists?) obsolete-tables)))
+        (testing "... and there is no more pending table"
+          (is (not (#'search.index/exists? (#'search.index/pending-table)))))
+        (finally
+          (#'search.index/drop-table! related-table))))))
+
+;; We don't currently track database deletes in realtime in the search index.
+;; To do so, we would make use of the following mechanism to find downstream elements deleted by a cascade.
+;; For now, as we lack a low-impact way to decorate toucan2 to do such a thing, we simply track the relations as a test.
+;; This way we will at least be aware of the implication for staleness in the index whenever we change the specs.
+
+(def ^:private model->deleted-descendants
+  ;; Note that these refer to the table names, not the search-model names.
+  {"collection"         #{"action" "document" "exploration" "model_index_value" "report_card" "report_dashboard" "transform"}
+   "core_user"          #{"action" "collection" "document" "exploration" "measure" "model_index_value" "report_card" "report_dashboard" "segment" "transform"}
+   "model_index"        #{"model_index_value"}
+   "metabase_database"  #{"action" "measure" "metabase_table" "model_index_value" "report_card" "segment" "transform"}
+   "metabase_table"     #{"action" "measure" "model_index_value" "report_card" "segment"}
+   "document"           #{"action" "model_index_value" "report_card"}
+   "exploration"        #{"action" "document" "model_index_value" "report_card"}
+   "report_card"        #{"action" "model_index_value"}
+   "report_dashboard"   #{"action" "model_index_value" "report_card"}
+   "remote_sync_worktree" #{"action" "collection" "document" "exploration" "measure" "model_index_value" "report_card"
+                            "report_dashboard" "segment" "transform"}})
+
+(def ^:private ee-model->deleted-descendants
+  "The cascades of [[model->deleted-descendants]] that only the models of EE add."
+  {"remote_sync_worktree" #{"data_app"}})
+
+(deftest search-model-cascade-test
+  (is (= (cond->> model->deleted-descendants
+           config/ee-available? (merge-with into ee-model->deleted-descendants))
+         (mt/with-empty-h2-app-db!
+           (let [table->children    (u.conn/app-db-cascading-deletes (mdb/app-db) (map t2/table-name (descendants :metabase/model)))
+                 table->sub-tables  (into {} (for [[t cs] table->children] [t (map :child-table cs)]))
+                 table->descendants (mt/transitive table->sub-tables)
+                 search-model?      (into #{} (map (comp name t2/table-name :model val)) (search.spec/specifications))]
+             (into {}
+                   (keep (fn [[p ds]]
+                           (when-let [ds (not-empty (into (sorted-set) (filter search-model? ds)))]
+                             [p ds])))
+                   table->descendants))))))
+
+(defn- active-table-after [simulated-delay-ns]
+  (mt/with-dynamic-fn-redefs [search.index/now (constantly (+ simulated-delay-ns (System/nanoTime)))]
+    (search.index/active-table)))
+
+(deftest auto-refresh-test
+  (when (search/supports-index?)
+    (with-temp-index-version "auto-refresh-test"
+      (mc/swap! (search.index/indexes-handle) assoc :next-sync-at nil)
+      (search.index/reset-index!)
+      (let [active-before (search.index/active-table)
+            active-after  (search.index/gen-table-name)
+            pending-after (search.index/gen-table-name)
+            period        @#'search.index/sync-tracking-period
+            version       (search.spec/index-version-hash)]
+        (search-index-metadata/create-pending! :appdb version active-after)
+        (search.index/create-table! active-after)
+        (search-index-metadata/active-pending! :appdb version)
+        (search-index-metadata/create-pending! :appdb version pending-after)
+        (search.index/create-table! pending-after)
+        (testing "We continue using our cached references for some time"
+          (is (= active-before (active-table-after 100)))
+          (is (= active-before (active-table-after (/ period 2)))))
+        (testing "But eventually we refresh"
+          (is (= active-after (active-table-after period))))))))
+
+(deftest pending-table-expiry-test
+  (when (search/supports-index?)
+    (with-temp-index-version "pending-timeout-test"
+      (mc/swap! (search.index/indexes-handle) assoc :next-sync-at nil)
+      (search.index/reset-index!)
+      (let [active-table (search.index/active-table)
+            pending-old  (search.index/gen-table-name)
+            pending-new  (search.index/gen-table-name)
+            version      (search.spec/index-version-hash)]
+        ;; Set up old pending table (more than a day old)
+        (search.index/create-table! pending-old)
+        (search-index-metadata/create-pending! :appdb version pending-old)
+        (t2/update! :model/SearchIndexMetadata
+                    {:index_name (name pending-old)}
+                    {:created_at (t/minus (t/offset-date-time) (t/days 2))})
+        (#'search.index/sync-tracking-atoms!)
+        (testing "Active table is returned"
+          (is (= active-table (search.index/active-table))))
+        (testing "Old pending table is ignored (more than a day old)"
+          (is (nil? (#'search.index/pending-table))))
+        ;; Create new pending table (less than a day old)
+        (search.index/create-table! pending-new)
+        (search-index-metadata/create-pending! :appdb version pending-new)
+        (#'search.index/sync-tracking-atoms!)
+        (testing "New pending table is included (less than a day old)"
+          (is (= active-table (search.index/active-table)))
+          (is (= pending-new (#'search.index/pending-table))))))))
+
+(deftest failed-reindex-drops-orphaned-tables-test
+  (when (search/supports-index?)
+    (with-temp-index-version "orphan-cleanup-test"
+      (mc/swap! (search.index/indexes-handle) assoc :next-sync-at nil)
+      (search.index/reset-index!)
+      (let [orphan (search.index/gen-table-name)]
+        (search.index/create-table! orphan)
+        (mt/with-dynamic-fn-redefs [search.ingestion/searchable-documents #(throw (ex-info "Simulated connection loss" {}))]
+          (mt/with-log-level [metabase.search.appdb.core :fatal]
+            (is (thrown-with-msg? Exception #"Simulated connection loss"
+                                  (search.engine/reindex! :search.engine/appdb {})))))
+        (testing "the orphan is dropped even though the reindex never reached activation"
+          (is (not (search.index/exists? orphan))))
+        (testing "the active table and the pending table left behind by the failed run are kept"
+          (is (search.index/exists? (search.index/active-table)))
+          (is (search.index/exists? (#'search.index/pending-table))))))))
+
+(deftest sweep-leaves-an-enclosing-transaction-intact-test
+  (when (search/supports-index?)
+    (with-temp-index-version "sweep-in-transaction-test"
+      (search.index/reset-index!)
+      (let [orphan (search.index/gen-table-name)
+            before (t2/count :model/Collection)]
+        (search.index/create-table! orphan)
+        (testing "a rollback-only transaction survives a sweep inside it, which leaves the orphan behind"
+          (mt/with-temp [:model/Collection _ {}]
+            (mt/with-temp [:model/Collection _ {}]
+              (search.index/delete-obsolete-tables!)))
+          (is (= before (t2/count :model/Collection)))
+          (is (search.index/exists? orphan)))
+        (testing "a later sweep, outside any transaction, drops it"
+          (search.index/delete-obsolete-tables!)
+          (is (not (search.index/exists? orphan))))))))
+
+(deftest sweep-under-the-cluster-lock-still-drops-orphans-test
+  (when (search/supports-index?)
+    (with-temp-index-version "sweep-under-lock-test"
+      (search.index/reset-index!)
+      (let [orphan (search.index/gen-table-name)]
+        (search.index/create-table! orphan)
+        (testing "the lock leaves the sweep able to drop an orphan"
+          (#'search.task/do-with-index-lock search.index/delete-obsolete-tables!)
+          (is (not (search.index/exists? orphan))))))))
+
+(deftest strip-junk-chars-test
+  (let [strip @#'search.index/strip-junk-chars]
+    (testing "non-string values pass through unchanged"
+      (is (= 42        (strip 42)))
+      (is (= :a-kw     (strip :a-kw)))
+      (is (= nil       (strip nil)))
+      (is (= [:|| "x"] (strip [:|| "x"]))))
+    (testing "NUL byte (0x00) is replaced with a space — Postgres rejects raw NUL in text columns"
+      (is (= "a b" (strip "a b"))))
+    (testing "C0 controls (BEL, BS, VT, FF, US) are replaced with spaces"
+      (is (= "a b c d e f"
+             (strip "abcdef"))))
+    (testing "tab/newline/CR also become spaces (already whitespace for tsvector tokenization)"
+      (is (= "a b c d" (strip "a\tb\nc\rd"))))
+    (testing "DEL (0x7F) and C1 controls (0x80-0x9F) are replaced"
+      (is (= "a b c d" (strip "abcd"))))
+    (testing "unpaired surrogate code points are replaced"
+      (is (= "a b" (strip (str "a" (char 0xD800) "b")))))
+    (testing "ordinary text — letters, digits, punctuation, CJK, emoji — is untouched"
+      (is (= "Hello, world! 123 你好 🦄"
+             (strip "Hello, world! 123 你好 🦄"))))
+    (testing "BOM (U+FEFF) and zero-width joiner (U+200D — Cf class) are intentionally NOT stripped"
+      (is (= "a﻿b‍c" (strip "a﻿b‍c"))))
+    (testing "control chars at start/end of string"
+      (is (= " a " (strip " a"))))
+    (testing "consecutive control chars each become a space"
+      (is (= "a   b" (strip "a b"))))))
+
+(deftest document->entry-junk-chars-test
+  (when (#{:postgres :h2 :mysql} (mdb/db-type))
+    (let [->entry    @#'search.index/document->entry
+          FF         (str (char 0x000C))
+          NUL        (str (char 0x0000))
+          BEL        (str (char 0x0007))
+          DEL        (str (char 0x007F))
+          dirty-name (str "Title" FF "Sub" NUL "title" BEL)
+          dirty-st   (str "line1" DEL "line2")
+          entity     {:model           "card"
+                      :name            dirty-name
+                      :searchable_text dirty-st
+                      :display_data    {:name dirty-name}
+                      :legacy_input    {}
+                      :archived        false}
+          entry      (->entry entity)]
+      (testing "top-level :name column has control chars replaced with spaces"
+        (is (= "Title Sub title " (:name entry))))
+      (testing "search_vector / extra fields built from the stripped entity contain no raw control chars"
+        (let [printed (pr-str (vals (select-keys entry [:search_vector
+                                                        :with_native_query_vector
+                                                        :name_terms
+                                                        :search_terms
+                                                        :native_search_terms
+                                                        :prefix_terms])))]
+          (is (false? (.contains printed NUL)) "no NUL byte")
+          (is (false? (.contains printed BEL)) "no BEL")
+          (is (false? (.contains printed FF))  "no form feed")
+          (is (false? (.contains printed DEL)) "no DEL")))
+      (testing "display_data preserves original characters (value was a map at strip time, encoded after)"
+        (let [^String json-str (:display_data entry)]
+          (is (false? (.contains json-str ^CharSequence NUL)) "encoded JSON has no raw NUL")
+          (is (false? (.contains json-str ^CharSequence FF))  "encoded JSON has no raw form feed"))))))
+
+(deftest reindex-survives-duplicate-most-recent-revisions-test
+  ;; Two `revision` rows with `most_recent = true` for the same card cause the spec's LEFT
+  ;; JOIN to produce two rows per card. Before this fix, the resulting duplicate (model, model_id)
+  ;; pair in one upsert batch tripped a unique constraint, failing the batch (and the whole reindex).
+  (when (search/supports-index?)
+    (with-index
+      (let [card-id (t2/select-one-pk :model/Card :name "Customer Satisfaction")
+            insert-rev! (fn []
+                          ;; Raw SQL to bypass the before/after-insert hooks that would normally
+                          ;; demote older revisions to most_recent=false.
+                          (t2/query {:insert-into [(t2/table-name :model/Revision)]
+                                     :values [{:model "Card"
+                                               :model_id card-id
+                                               :user_id (mt/user->id :rasta)
+                                               :object "{}"
+                                               :is_creation false
+                                               :is_reversion false
+                                               :most_recent true
+                                               :timestamp [:now]}]}))]
+        (insert-rev!)
+        (insert-rev!)
+        (testing "two revision rows with most_recent=true exist for the card"
+          (is (= 2 (t2/count :model/Revision :model "Card" :model_id card-id :most_recent true))))
+        (testing "reindex completes and writes a single row for the card"
+          (search.engine/reindex! :search.engine/appdb {:in-place? true})
+          (is (= 1 (t2/count (search.index/active-table) :model "card" :model_id (str card-id)))))))))
+
+(deftest reindex-does-not-misdirect-writes-to-active-when-pending-tracking-lost-test
+  ;; Regression for the reindex write-misdirection race. A full reindex resolved its destination table
+  ;; per batch from the tracking atom. If a concurrent TTL resync transiently blanked the :pending entry
+  ;; mid-reindex, later batches fell through to the LIVE active table instead of the pending one -- so
+  ;; the index that then got activated was silently missing whole models (real incident: indexed-entity
+  ;; and dataset, the last models processed, were written into the outgoing active table).
+  (when (search/supports-index?)
+    (search.tu/with-temp-index-table
+      (let [active-tbl    (search.index/active-table)
+            pending-tbl   (search.index/gen-table-name)
+            pending-lost? (atom false)
+            real-upsert   specialization/batch-upsert!
+            docs          (mapv (fn [i] {:model "card" :id (str i) :name (str "Reindex doc " i)
+                                         :display_data {} :legacy_input {} :archived false})
+                                (range 1 6))]
+        (try
+          (search.index/create-table! pending-tbl)
+          (is (zero? (t2/count active-tbl)) "active index starts empty")
+          (with-redefs [search.index/insert-batch-size  1
+                        ;; Real pending table until the first batch is written, then the tracking atom
+                        ;; "loses" it -- exactly what a background resync did mid-reindex in the incident.
+                        search.index/pending-table      (fn [] (when-not @pending-lost? pending-tbl))
+                        specialization/batch-upsert!     (fn [t entries]
+                                                           (reset! pending-lost? true)
+                                                           (real-upsert t entries))]
+            ;; *force-sync* false so we exercise the real reindex write path (not the dual-write path)
+            (binding [search.ingestion/*force-sync* false]
+              (#'search.index/index-docs! :search/reindexing docs)))
+          (testing "no batch is written to the live active table"
+            (is (zero? (t2/count active-tbl))))
+          (testing "every document lands in the pending table captured at the start of the reindex"
+            (is (= (count docs) (t2/count pending-tbl))))
+          (finally
+            (#'search.index/drop-table! pending-tbl)))))))
+
+(deftest reindex-without-pending-populates-active-table-test
+  ;; The initial-build path populates the freshly-activated table directly with :search/reindexing context
+  ;; and NO pending table. That must keep writing to the active table (it is the captured destination), even
+  ;; if the tracking atom is blanked mid-build -- it must NOT be treated as an error.
+  (when (search/supports-index?)
+    (search.tu/with-temp-index-table
+      (let [active-tbl  (search.index/active-table)
+            atom-blank? (atom false)
+            real-upsert specialization/batch-upsert!
+            docs        (mapv (fn [i] {:model "card" :id (str i) :name (str "Init doc " i)
+                                       :display_data {} :legacy_input {} :archived false})
+                              (range 1 4))]
+        (is (zero? (t2/count active-tbl)) "active index starts empty")
+        (with-redefs [search.index/insert-batch-size 1
+                      ;; No pending table at all; the active reference is "lost" after the first write to
+                      ;; prove the destination captured at the start is used for the whole build.
+                      search.index/pending-table    (constantly nil)
+                      search.index/active-table     (fn [] (when-not @atom-blank? active-tbl))
+                      specialization/batch-upsert!  (fn [t entries]
+                                                      (reset! atom-blank? true)
+                                                      (real-upsert t entries))]
+          (binding [search.ingestion/*force-sync* false]
+            (#'search.index/index-docs! :search/reindexing docs)))
+        (testing "every document lands in the active table that was captured at the start of the build"
+          (is (= (count docs) (t2/count active-tbl))))))))
+
+(deftest when-index-created
+  (when (search/supports-index?)
+    (with-temp-index-version "index-age-test"
+      (let [table-name (search.index/gen-table-name)
+            version (search.spec/index-version-hash)]
+        (testing "Nil age if no active table"
+          (is (nil? (#'search.index/when-index-created))))
+        (testing "Returns age of active table"
+          (let [update-time (t/truncate-to (t/minus (t/offset-date-time) (t/days 2)) :millis)]
+            (search.index/create-table! table-name)
+            (search-index-metadata/create-pending! :appdb version table-name)
+            (search-index-metadata/active-pending! :appdb version)
+            (t2/update! :model/SearchIndexMetadata
+                        :index_name  (name table-name)
+                        {:created_at  update-time})
+            (is (= update-time (t/truncate-to (#'search.index/when-index-created) :millis)))))))))
+
+(deftest missing-index-table-does-not-abort-enclosing-transaction-test
+  (when (search/supports-index?)
+    (testing "Handling writes to a missing index table does not abort an enclosing transaction"
+      (search.tu/with-temp-index-table
+        (let [table-name (search.index/active-table)]
+          (#'search.index/drop-table! table-name)
+          (testing "delete!"
+            (t2/with-transaction [_conn]
+              (is (= {"card" 0} (search.engine/delete! :search.engine/appdb "card" [1])))
+              (testing "\nthe enclosing transaction remains usable"
+                (is (true? (t2/exists? :model/User))))))
+          (testing "upsert"
+            (t2/with-transaction [_conn]
+              ;; Include a non-key column so PostgreSQL reaches the missing-table failure instead of rejecting an empty
+              ;; `DO UPDATE SET` clause.
+              (is (thrown-with-msg? clojure.lang.ExceptionInfo #"Currently tracked index does not exist"
+                                    (#'search.index/safe-batch-upsert! :active (constantly table-name)
+                                                                       [{:model "card" :model_id "1" :name "x"}])))
+              (testing "\nthe enclosing transaction remains usable"
+                (is (true? (t2/exists? :model/User)))))))))))
+
+(deftest nullable-timestamps-stay-null-test
+  (testing "A document without timestamps stores NULL, whether or not its batch has documents with them"
+    (search.tu/with-temp-index-table
+      (let [upsert! (fn [documents]
+                      (#'specialization/batch-upsert! (search.index/active-table)
+                                                      (map (comp #'search.index/document->entry
+                                                                 #'search.ingestion/->document)
+                                                           documents)))
+            now     (t/offset-date-time)]
+        (upsert! [{:model "card", :id 1, :name "viewed", :last_viewed_at now, :last_edited_at now}
+                  {:model "card", :id 2, :name "unviewed beside viewed"}])
+        (upsert! [{:model "card", :id 3, :name "unviewed alone"}])
+        ;; JDBC reads MariaDB's zero date back as nil, so ask the database which values are NULL.
+        (is (= {:last_viewed_at #{"2" "3"}
+                :last_edited_at #{"2" "3"}}
+               (into {}
+                     (for [column [:last_viewed_at :last_edited_at]]
+                       [column (t2/select-fn-set :model_id (search.index/active-table) column nil)]))))))))
+
+(deftest mysql-upsert-splits-large-batches-test
+  (when (= :mysql (mdb/db-type))
+    (testing "A batch larger than the server's packet budget is sent as several statements, and every entry lands"
+      (search.tu/with-temp-index-table
+        (let [statements (atom 0)
+              upsert!    (mt/original-fn #'search.db/mysql-batch-upsert!)]
+          (mt/with-dynamic-fn-redefs [search.db/mysql-max-allowed-packet (constantly 8000)
+                                      search.db/mysql-batch-upsert!      (fn [table entries]
+                                                                           (swap! statements inc)
+                                                                           (upsert! table entries))]
+            (memoize/memo-clear! @#'search.mysql/max-allowed-packet)
+            (try
+              (#'specialization/batch-upsert! (search.index/active-table)
+                                              (map (comp #'search.index/document->entry #'search.ingestion/->document)
+                                                   (for [id (range 1 6)]
+                                                     {:model "card", :id id, :name (apply str "card" (repeat 1000 "x"))})))
+              (finally
+                (memoize/memo-clear! @#'search.mysql/max-allowed-packet))))
+          (is (< 1 @statements))
+          (is (= 5 (t2/count (search.index/active-table)))))))))
+
+(deftest mysql-upsert-skips-only-a-row-larger-than-the-packet-test
+  (when (= :mysql (mdb/db-type))
+    (testing "A document whose row alone exceeds max_allowed_packet is skipped, and the documents after it still land"
+      (search.tu/with-temp-index-table
+        (let [upsert! (mt/original-fn #'search.db/mysql-batch-upsert!)]
+          (mt/with-dynamic-fn-redefs [search.db/mysql-max-allowed-packet (constantly 8000)
+                                      search.db/mysql-batch-upsert!      (fn [table entries]
+                                                                           (when (some #(= "2" (str (:model_id %))) entries)
+                                                                             (throw (ex-info "Packet for query is too large. Change the 'max_allowed_packet' variable." {})))
+                                                                           (upsert! table entries))]
+            (memoize/memo-clear! @#'search.mysql/max-allowed-packet)
+            (try
+              (#'specialization/batch-upsert! (search.index/active-table)
+                                              (map (comp #'search.index/document->entry #'search.ingestion/->document)
+                                                   (for [id (range 1 4)]
+                                                     {:model "card", :id id, :name (apply str "card" (repeat 1000 "x"))})))
+              (finally
+                (memoize/memo-clear! @#'search.mysql/max-allowed-packet))))
+          (is (= #{"1" "3"} (t2/select-fn-set :model_id (search.index/active-table)))))))))
+
+(deftest ^:synchronized abandoned-pending-index-is-recreated-test
+  (when (= :mysql (mdb/db-type))
+    (testing "A pending index left without some indexes is reused while young, and recreated once abandoned"
+      (let [discard! (fn [table-name]
+                       (search.db/drop-search-index-table-if-exists! table-name)
+                       (t2/with-connection [conn (mdb/app-db)]
+                         (search-index-metadata/delete-search-index-metadata-for-index! conn (name table-name))))]
+        (mc/with-bindings {(search.index/indexes-handle) {:active nil, :pending nil}}
+          (let [interrupted (search.index/maybe-create-pending!)]
+            (try
+              ;; As if the process creating it had not yet created its full-text indexes.
+              (t2/query [(format "DROP INDEX %1$s_text_idx ON %1$s" (name interrupted))])
+              (search.engine/reset-tracking! :search.engine/appdb)
+              (is (= interrupted (search.index/maybe-create-pending!))
+                  "a young table may still be in creation on another node")
+              (search.engine/reset-tracking! :search.engine/appdb)
+              (let [recreated (mt/with-dynamic-fn-redefs [search.db/mysql-table-older-than? (constantly true)]
+                                (search.index/maybe-create-pending!))]
+                (try
+                  (is (= {:recreated?           true
+                          :interrupted-exists?  false
+                          :recreated-abandoned? false}
+                         {:recreated?           (not= interrupted recreated)
+                          :interrupted-exists?  (search.index/exists? interrupted)
+                          :recreated-abandoned? (specialization/table-abandoned? recreated)}))
+                  (finally
+                    (discard! recreated))))
+              (finally
+                (discard! interrupted)))))))))
+
+(deftest ^:synchronized incomplete-pending-index-is-not-activated-test
+  (when (= :mysql (mdb/db-type))
+    (testing "A pending index without some of its indexes is not activated"
+      (mc/with-bindings {(search.index/indexes-handle) {:active nil, :pending nil}}
+        (let [pending (search.index/maybe-create-pending!)]
+          (try
+            (t2/query [(format "DROP INDEX %1$s_text_idx ON %1$s" (name pending))])
+            (search.engine/reset-tracking! :search.engine/appdb)
+            (is (= {:activated? false, :pending pending}
+                   {:activated? (search.index/activate-table!)
+                    :pending    (#'search.index/pending-table)}))
+            (finally
+              (search.db/drop-search-index-table-if-exists! pending)
+              (t2/with-connection [conn (mdb/app-db)]
+                (search-index-metadata/delete-search-index-metadata-for-index! conn (name pending))))))))))

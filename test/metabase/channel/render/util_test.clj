@@ -1,0 +1,195 @@
+(ns metabase.channel.render.util-test
+  (:require
+   [clojure.string :as str]
+   [clojure.test :refer :all]
+   [metabase.channel.render.util :as render-util]))
+
+(deftest ^:parallel dashcard-title-test
+  (testing "dashcard-title resolves a dashboard-level title override over the card name (UXW-4705)"
+    (let [card {:name "Card Name"}]
+      (testing "a regular dashcard title override wins over the card name"
+        (is (= "Dashboard Title"
+               (render-util/dashcard-title card {:visualization_settings {:card.title "Dashboard Title"}}))))
+      (testing "a visualizer dashcard's nested title override is respected"
+        (is (= "Visualizer Title"
+               (render-util/dashcard-title card {:visualization_settings {:visualization {:settings {:card.title "Visualizer Title"}}}}))))
+      (testing "the visualizer override takes precedence over a top-level one"
+        (is (= "Visualizer Title"
+               (render-util/dashcard-title card {:visualization_settings {:card.title    "Dashboard Title"
+                                                                          :visualization {:settings {:card.title "Visualizer Title"}}}}))))
+      (testing "a blank override hides the title (#82069)"
+        (is (= ""
+               (render-util/dashcard-title card {:visualization_settings {:card.title    "Dashboard Title"
+                                                                          :visualization {:settings {:card.title ""}}}})))
+        (is (= ""
+               (render-util/dashcard-title card {:visualization_settings {:card.title ""}}))))
+      (testing "with no override, falls back to the card's own name"
+        (is (= "Card Name" (render-util/dashcard-title card {:visualization_settings {}})))
+        (is (= "Card Name" (render-util/dashcard-title card {})))))))
+
+;; Test data and expected results for scalar funnel visualization
+(def scalar-funnel-definition
+  {:display "funnel"
+   :settings {:funnel.metric "METRIC"
+              :funnel.dimension "DIMENSION"}})
+
+(def scalar-funnel-series-data
+  [{:data {:cols [{:base_type :type/Integer}]}}])
+
+(def expected-scalar-funnel-columns
+  [{:name "METRIC"
+    :display_name "METRIC"
+    :base_type :type/Integer
+    :semantic_type :type/Quantity}
+   {:name "DIMENSION"
+    :display_name "DIMENSION"
+    :base_type :type/Text
+    :semantic_type :type/Category}])
+
+;; Test data and expected results for standard column mappings
+(def standard-mapping-definition
+  {:columnValuesMapping
+   {:COLUMN_1
+    [{:sourceId "card:123"
+      :originalName "count"
+      :name "COLUMN_1"}]}})
+
+(def standard-mapping-series-data
+  [{:card {:id 123 :entity_id "Tq7m2YkVnB8xWcLpR4sZd" :name "Test Card"}
+    :data {:cols [{:name "count"
+                   :display_name "Count"
+                   :base_type :type/Integer
+                   :semantic_type :type/Quantity}]
+           :rows [[42]]}}])
+
+(def expected-standard-mapping-columns
+  [{:name "COLUMN_1"
+    :display_name "Test Card: Count"
+    :base_type :type/Integer
+    :semantic_type :type/Quantity}])
+
+;; Test data and expected results for string mappings
+(def string-mapping-definition
+  {:columnValuesMapping
+   {:COLUMN_1
+    ["$_card:123_name" ; This should be ignored in get-visualization-columns
+     {:sourceId "card:456"
+      :originalName "sum"
+      :name "COLUMN_1"}]}})
+
+(def string-mapping-series-data
+  [{:card {:id 456 :entity_id "Hc3nVb9QwE5rTy1uIo7pA" :name "Another Test Card"}
+    :data {:cols [{:name "sum"
+                   :display_name "Sum"
+                   :base_type :type/Float
+                   :semantic_type :type/Quantity}]
+           :rows [[123.45]]}}])
+
+(def expected-string-mapping-columns
+  [{:name "COLUMN_1"
+    :display_name "Another Test Card: Sum"
+    :base_type :type/Float
+    :semantic_type :type/Quantity}])
+
+;; Test data for missing column case
+(def missing-column-definition
+  {:columnValuesMapping
+   {:COLUMN_1
+    [{:sourceId "card:789"
+      :originalName "nonexistent_column"
+      :name "COLUMN_1"}]}})
+
+(def missing-column-series-data
+  [{:card {:id 789 :entity_id "Lk8jHg2FdS6aZx4cVb0nM" :name "Test Card"}
+    :data {:cols [{:name "different_column"
+                   :display_name "Different Column"}]
+           :rows [[0]]}}])
+
+(deftest ^:parallel visualizer-display-type-test
+  (testing "a visualizer dashcard renders as its nested display"
+    (is (= :line (render-util/visualizer-display-type {:visualization_settings {:visualization {:display "line"}}}))))
+  (testing "a visualizer dashcard without a display renders as a bar chart, as in the app"
+    (is (= :bar (render-util/visualizer-display-type {:visualization_settings {:visualization {:display nil}}}))))
+  (testing "a regular dashcard has no visualizer display"
+    (is (nil? (render-util/visualizer-display-type {:visualization_settings {:card.title "x"}})))
+    (is (nil? (render-util/visualizer-display-type nil)))))
+
+(deftest ^:parallel test-scalar-funnel-visualization
+  (testing "scalar funnel visualization"
+    (let [result (render-util/get-visualization-columns scalar-funnel-definition scalar-funnel-series-data)]
+      (is (= expected-scalar-funnel-columns result)))))
+
+(deftest ^:parallel test-standard-visualization-with-column-mappings
+  (testing "standard visualization with column mappings"
+    (let [result (render-util/get-visualization-columns standard-mapping-definition standard-mapping-series-data)]
+      (is (= expected-standard-mapping-columns result)))))
+
+(deftest ^:parallel test-ignores-string-mappings
+  (testing "ignores string mappings which are name references"
+    (let [result (render-util/get-visualization-columns string-mapping-definition string-mapping-series-data)]
+      (is (= expected-string-mapping-columns result)))))
+
+(deftest ^:parallel test-handles-missing-column-data
+  (testing "handles missing column data gracefully"
+    (let [result (render-util/get-visualization-columns missing-column-definition missing-column-series-data)]
+      (is (empty? result) "Should return empty list when original column not found"))))
+
+(def card-id-series-data
+  [{:card {:id 123 :entity_id "UfzksyybSdOZv1wM7jYnn" :name "Scalar Card"}
+    :data {:cols [{:name "count"
+                   :display_name "Count"
+                   :base_type :type/Integer
+                   :semantic_type :type/Quantity}]
+           :rows [[42]]}}])
+
+(def combined-card-id-definition
+  {:display "funnel"
+   :columnValuesMapping
+   {:METRIC
+    [{:sourceId "card:123"
+      :originalName "count"
+      :name "COLUMN_1"}]
+    :DIMENSION
+    ["$_card:123_name"]}
+   :settings {:funnel.metric "METRIC", :funnel.dimension "DIMENSION"}})
+
+(def expected-merged-data
+  {:viz-settings {:funnel.metric "METRIC", :funnel.dimension "DIMENSION"}
+   :cols [{:name "METRIC"
+           :display_name "METRIC"
+           :base_type :type/Integer
+           :semantic_type :type/Quantity}
+          {:name "DIMENSION"
+           :display_name "DIMENSION"
+           :base_type :type/Text
+           :semantic_type :type/Category}]
+   :rows [[42 "Scalar Card"]]})
+
+(deftest test-merge-visualizer-data-with-card-ids
+  (testing "merge-visualizer-data finds source cards by their ids (#76922)"
+    (let [result (render-util/merge-visualizer-data
+                  card-id-series-data
+                  combined-card-id-definition)]
+      (is (= (:viz-settings expected-merged-data) (:viz-settings result)))
+      (is (= (map #(select-keys % [:name :display_name]) (:cols expected-merged-data))
+             (map #(select-keys % [:name :display_name]) (:cols result))))
+      (is (= (:rows expected-merged-data) (:rows result))))))
+
+(deftest ^:parallel render-parameters-escapes-html-test
+  (testing "parameter names and values are HTML-escaped"
+    ;; Callers splice this fragment into the email body as-is, so it has to arrive escaped.
+    (let [name-html  "<b>Bold</b>"
+          value-html "R&D <i>x</i>"
+          rendered   (render-util/render-parameters
+                      [{:id    "f0d3d4d3"
+                        :type  "string/="
+                        :name  name-html
+                        :value [value-html]}])]
+      (testing "no markup from the parameter survives into the rendered HTML"
+        (is (not (str/includes? rendered name-html))
+            "parameter name was not escaped")
+        (is (not (str/includes? rendered value-html))
+            "parameter value was not escaped"))
+      (testing "the text is still shown, escaped"
+        (is (str/includes? rendered "&lt;b&gt;Bold&lt;/b&gt;"))
+        (is (str/includes? rendered "R&amp;D &lt;i&gt;x&lt;/i&gt;"))))))

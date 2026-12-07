@@ -1,0 +1,8 @@
+.LinkRoot {
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+}
+
+.LinkRoot:focus-visible {
+  outline: 2px solid var(--mb-color-input-focus);
+}

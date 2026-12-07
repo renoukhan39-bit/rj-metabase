@@ -1,0 +1,4 @@
+{:tables         #{{:table "foo"}}
+ :source-columns #{}
+ :overrides
+ {:basic-select {:error :macaw.error/unsupported-expression}}}

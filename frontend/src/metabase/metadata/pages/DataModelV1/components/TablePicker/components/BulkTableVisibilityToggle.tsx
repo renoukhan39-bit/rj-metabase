@@ -1,0 +1,105 @@
+import type { MouseEvent } from "react";
+import { useLatest } from "react-use";
+import { t } from "ttag";
+
+import { useUpdateTableListMutation } from "metabase/api";
+import { useMetadataToasts } from "metabase/common/hooks";
+import { ActionIcon, Icon, Tooltip } from "metabase/ui";
+import type { Table } from "metabase-types/api";
+
+interface Props {
+  className?: string;
+  tables: Table[];
+  onUpdate: () => void;
+}
+
+export function BulkTableVisibilityToggle({
+  className,
+  tables,
+  onUpdate,
+}: Props) {
+  const [updateTables, { isLoading }] = useUpdateTableListMutation();
+  const { sendErrorToast, sendSuccessToast, sendUndoToast } =
+    useMetadataToasts();
+  const areAllHidden = tables.every((table) => table.data_layer === "hidden");
+  const onUpdateRef = useLatest(onUpdate);
+
+  const hide = async () => {
+    const ids = tables
+      .filter((table) => table.data_layer !== "hidden")
+      .map((table) => table.id);
+    const { error } = await updateTables({
+      ids,
+      data_layer: "hidden",
+    });
+
+    onUpdateRef.current();
+
+    if (error) {
+      sendErrorToast(t`Failed to hide tables`);
+    } else {
+      sendSuccessToast(t`Tables hidden`, async () => {
+        const { error } = await updateTables({
+          ids,
+          data_layer: "internal",
+        });
+
+        onUpdateRef.current();
+        sendUndoToast(error);
+      });
+    }
+  };
+
+  const unhide = async () => {
+    const ids = tables.map((table) => table.id);
+    const { error } = await updateTables({
+      ids,
+      data_layer: "internal",
+    });
+
+    onUpdateRef.current();
+
+    if (error) {
+      sendErrorToast(t`Failed to unhide`);
+    } else {
+      sendSuccessToast(t`Tables unhidden`, async () => {
+        const { error } = await updateTables({
+          ids,
+          data_layer: "hidden",
+        });
+
+        onUpdateRef.current();
+        sendUndoToast(error);
+      });
+    }
+  };
+
+  const handleClick = (event: MouseEvent<HTMLButtonElement>) => {
+    event.stopPropagation();
+    event.preventDefault();
+
+    if (areAllHidden) {
+      unhide();
+    } else {
+      hide();
+    }
+  };
+
+  return (
+    <Tooltip
+      label={areAllHidden ? t`Unhide all tables` : t`Hide all tables`}
+      position="right"
+    >
+      <ActionIcon
+        variant="subtle"
+        aria-label={areAllHidden ? t`Unhide all tables` : t`Hide all tables`}
+        className={className}
+        size="sm"
+        loading={isLoading}
+        onClick={handleClick}
+      >
+        <Icon name={areAllHidden ? "eye_crossed_out" : "eye"} />
+      </ActionIcon>
+    </Tooltip>
+  );
+}

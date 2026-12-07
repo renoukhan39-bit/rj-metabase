@@ -1,0 +1,32 @@
+name: Standalone Verify
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  NODE_OPTIONS: --max-old-space-size=6144
+  JAVA_TOOL_OPTIONS: -Xmx4g
+
+jobs:
+  verify:
+    if: github.repository == 'renoukhan39-bit/rj-metabase'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: true
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "25.0.3"
+      - uses: DeLaGuardo/setup-clojure@13.5
+        with:
+          cli: "1.12.7.1681"
+      - run: ./bin/verify-standalone

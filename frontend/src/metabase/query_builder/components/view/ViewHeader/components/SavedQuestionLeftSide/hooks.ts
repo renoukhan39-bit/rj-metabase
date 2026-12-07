@@ -1,0 +1,29 @@
+import { useMetadataProviderUnfiltered } from "metabase/metadata-store";
+import { getPrimarySourceMetadata } from "metabase/querying/common/utils";
+import * as Lib from "metabase-lib";
+import type Question from "metabase-lib/v1/Question";
+
+export function useHiddenSourceTables(
+  question: Question,
+): Lib.TableDisplayInfo[] {
+  const datasetQuery = question.datasetQuery();
+  const metadataProvider = useMetadataProviderUnfiltered(datasetQuery.database);
+  const query = Lib.fromJsQuery(metadataProvider, datasetQuery);
+
+  const joinTablesInfo = Lib.stageIndexes(query).flatMap((stageIndex) =>
+    Lib.joins(query, stageIndex)
+      .map((join) => Lib.joinedThing(query, join))
+      .filter((joinTable) => joinTable != null)
+      .map((joinTable) => Lib.displayInfo(query, stageIndex, joinTable)),
+  );
+
+  const sourceMetadata = getPrimarySourceMetadata(query);
+  if (sourceMetadata) {
+    const sourceInfo = Lib.displayInfo(query, -1, sourceMetadata);
+    joinTablesInfo.unshift(sourceInfo);
+  }
+
+  return joinTablesInfo.filter(
+    (tableInfo) => !tableInfo.isSourceTable || tableInfo.dataLayer === "hidden",
+  );
+}

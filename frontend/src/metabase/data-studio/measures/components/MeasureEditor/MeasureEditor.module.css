@@ -1,0 +1,16 @@
+.scrollable {
+  overflow: auto;
+}
+
+/* Double class so this beats EditableText's own border rules */
+.descriptionInput {
+  && {
+    border-color: var(--mb-color-border-neutral);
+    cursor: text;
+
+    &:hover,
+    &:focus-within {
+      border-color: var(--mb-color-core-brand);
+    }
+  }
+}

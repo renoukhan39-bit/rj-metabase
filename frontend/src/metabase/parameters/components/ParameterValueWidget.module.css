@@ -1,0 +1,133 @@
+.parameter {
+  align-items: center;
+  display: flex;
+  font-weight: 700;
+  height: 32px;
+  min-width: 120px;
+  background: var(--mb-color-background_page-primary);
+  color: var(--mb-color-text-primary);
+  border: 1px solid var(--mb-color-border-neutral);
+  padding-left: var(--mantine-spacing-sm);
+  padding-right: var(--mantine-spacing-sm);
+  border-radius: var(--mantine-radius-xs);
+  transition: all 0.2s ease-in-out;
+
+  &.selected {
+    font-weight: bold;
+    color: var(--mb-color-core-brand);
+  }
+
+  .Prefix {
+    color: var(--mb-color-text-secondary);
+    font-weight: 400;
+  }
+
+  &:hover {
+    border-color: var(--mb-color-core-brand);
+    color: var(--mb-color-text-brand-hover);
+
+    .Prefix,
+    .parameterIcon,
+    .widgetStatus,
+    .widgetStatus button {
+      transition: all 0.2s ease-in-out;
+      color: var(--mb-color-text-brand-hover);
+    }
+  }
+}
+
+.Prefix {
+  white-space: nowrap;
+}
+
+.parameterIcon {
+  color: var(--mb-color-text-secondary);
+  flex-shrink: 0;
+  margin-right: 0.5rem;
+  margin-top: 1px;
+}
+
+.parameter input {
+  flex-grow: 1;
+  border-radius: 0;
+}
+
+.parameter.noPopover input {
+  font-size: 1em;
+  font-weight: 600;
+  border: none;
+  background: none;
+
+  @media screen and (min-width: 440px) {
+    & {
+      padding: 0;
+    }
+  }
+}
+
+.parameter.noPopover.selected input {
+  font-weight: bold;
+  color: var(--mb-color-core-brand);
+}
+
+.parameter.noPopover input:focus {
+  outline: none;
+  color: var(--mb-color-text-primary);
+}
+
+.parameter.noPopover input::-webkit-input-placeholder {
+  color: var(--mb-color-text-secondary);
+}
+
+.parameter.noPopover input:-moz-placeholder {
+  color: var(--mb-color-text-secondary);
+}
+
+.parameter.noPopover input::-moz-placeholder {
+  color: var(--mb-color-text-secondary);
+}
+
+.parameter.noPopover input:-ms-input-placeholder {
+  color: var(--mb-color-text-secondary);
+}
+
+.name {
+  composes: mr1 from "style";
+  font-size: 16px;
+  font-weight: bold;
+  color: var(--mb-color-text-secondary);
+}
+
+.widgetStatus {
+  flex: 0 0 auto;
+}
+
+/* Looks like the metabase/ui inputs at their default size (md). */
+.TriggerContainer {
+  min-height: 2rem;
+  padding: 0 var(--mantine-spacing-sm);
+  border: 0.5px solid var(--mb-color-border-neutral-strongest);
+  border-radius: var(--mantine-radius-xs);
+  background-color: var(--mb-color-input-background);
+  font-size: var(--mantine-font-size-md);
+  cursor: pointer;
+
+  &[aria-expanded="true"],
+  &:focus-visible {
+    border-color: var(--mb-color-border-highlight);
+    box-shadow: inset 0 0 0 0.5px var(--mb-color-border-highlight);
+    outline: none;
+  }
+
+  :global(.Icon) {
+    width: 0.75rem;
+    height: 0.75rem;
+  }
+
+  /* Center the smaller clear and reset icons in their 24px hit area. */
+  .widgetStatus [role="button"] {
+    display: flex;
+    align-items: center;
+    padding-block: 0;
+  }
+}

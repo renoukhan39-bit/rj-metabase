@@ -1,0 +1,19 @@
+/* Doubled selector so this beats UserAvatar's own size rule */
+.avatar.avatar {
+  width: 3em;
+  height: 3em;
+}
+
+@media (--breakpoint-min-sm) {
+  .avatar.avatar {
+    width: 4em;
+    height: 4em;
+  }
+}
+
+@media (--breakpoint-min-md) {
+  .avatar.avatar {
+    width: 5em;
+    height: 5em;
+  }
+}

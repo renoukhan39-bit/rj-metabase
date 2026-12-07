@@ -1,0 +1,43 @@
+(ns metabase.cmd.remove-encryption-test
+  (:require
+   [clojure.test :refer :all]
+   [metabase.app-db.core :as mdb]
+   [metabase.cmd.core :as cmd]
+   [metabase.cmd.remove-encryption :refer [remove-encryption!]]
+   [metabase.settings.core :refer [defsetting]]
+   [metabase.test :as mt]
+   [metabase.test.fixtures :as fixtures]
+   [metabase.util.encryption :as encryption]
+   [metabase.util.encryption-test :as encryption-test]
+   [toucan2.core :as t2]))
+
+(set! *warn-on-reflection* true)
+
+(use-fixtures :once (fixtures/initialize :db))
+
+(defsetting remove-encryption-test-setting
+  "Test setting -- an encrypted setting row for `remove-encryption` to decrypt."
+  :visibility :internal
+  :encryption :when-encryption-key-set)
+
+(defn- raw-value [keyy]
+  (:value (t2/query-one {:select [:value]
+                         :from   [(t2/table-name :model/Setting)]
+                         :where  [:= :key keyy]})))
+
+(deftest cmd-remove-encryption-errors-when-failed-test
+  (mt/with-dynamic-fn-redefs [remove-encryption! #(throw (Exception. "err"))
+                              cmd/system-exit! identity]
+    (is (= 1 (cmd/remove-encryption)))))
+
+(deftest remove-encryption!-test
+  (testing "removing encryption"
+    (mt/with-temp-empty-app-db [_conn :h2]
+      (encryption-test/with-secret-key "key1"
+        (mdb/setup-db! :create-sample-content? true)
+        (t2/insert! :model/Setting {:key "remove-encryption-test-setting", :value "unencrypted value"})
+        (is (encryption/decryptable-string? (raw-value "encryption-check")))
+        (is (encryption/decryptable-string? (raw-value "remove-encryption-test-setting")))
+        (remove-encryption!)
+        (is (= "unencrypted" (raw-value "encryption-check")))
+        (is (not (encryption/possibly-encrypted-string? (raw-value "remove-encryption-test-setting"))))))))

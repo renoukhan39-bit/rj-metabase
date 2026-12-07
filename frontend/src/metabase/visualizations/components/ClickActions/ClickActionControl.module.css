@@ -1,0 +1,46 @@
+.horizontalButton {
+  display: flex;
+  justify-content: flex-start;
+
+  [data-position] {
+    color: var(--mb-color-core-brand);
+  }
+
+  &[data-variant][data-size]:hover {
+    color: var(--mb-color-text-primary-inverse);
+    background-color: var(--mb-color-core-brand);
+
+    .clickActionButtonIcon,
+    .clickActionButtonTextIcon {
+      color: var(--mb-color-text-primary-inverse);
+    }
+  }
+
+  .inner {
+    width: 100%;
+  }
+
+  .label {
+    display: flex;
+    justify-content: space-between;
+    width: 100%;
+  }
+}
+
+.tokenFilterActionButton {
+  border-radius: 100px;
+  border: 1px solid var(--mb-color-border-brand);
+}
+
+.tokenFilterActionTokenButton {
+  border-radius: 100px;
+  border: 1px solid var(--mb-color-border-brand);
+}
+
+.clickActionButtonTextIcon {
+  margin-right: 0.25rem;
+  width: 0.875rem;
+  height: 100%;
+  font-weight: 700;
+  font-size: 1.25rem;
+}

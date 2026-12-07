@@ -1,0 +1,165 @@
+import type { BaseQueryFn, QueryDefinition } from "@reduxjs/toolkit/query";
+import type { ComponentType, ReactNode } from "react";
+
+import type { TagType } from "metabase/api/tags";
+import type { UseQuery } from "metabase/api/types/rtk";
+import type {
+  OmniPickerCollectionItem,
+  OmniPickerItem,
+} from "metabase/common/components/Pickers/EntityPicker/types";
+import type { MiniPickerCollectionFolderItem } from "metabase/common/components/Pickers/MiniPicker/types";
+import { PluginPlaceholder } from "metabase/plugins/components/PluginPlaceholder";
+import type {
+  Collection,
+  CollectionId,
+  CollectionItem,
+  CollectionType,
+  DatabaseId,
+  GetLibraryCollectionResponse,
+  LibraryCollection,
+  SchemaId,
+  TableId,
+} from "metabase-types/api";
+
+import { definePluginSlot } from "../slot";
+
+export type CreateLibraryModalProps = {
+  title?: string;
+  explanatorySentence?: string;
+  isOpened: boolean;
+  onCreate?: (collection: Collection) => void;
+  onClose: () => void;
+};
+
+export type PublishTablesModalProps = {
+  databaseIds?: DatabaseId[];
+  schemaIds?: SchemaId[];
+  tableIds?: TableId[];
+  isOpened: boolean;
+  onPublish: () => void;
+  onClose: () => void;
+};
+export type UnpublishTablesModalProps = {
+  databaseIds?: DatabaseId[];
+  schemaIds?: SchemaId[];
+  tableIds?: TableId[];
+  isOpened: boolean;
+  onUnpublish: () => void;
+  onClose: () => void;
+};
+
+export type LibraryCollectionType =
+  | "library"
+  | "library-data"
+  | "library-metrics"
+  | "library-dashboards";
+
+export type LibrarySubCollectionType =
+  | "library-data"
+  | "library-metrics"
+  | "library-dashboards";
+
+export type GetEntityPickerSyntheticLibraryItemFunction = {
+  (params: {
+    collectionId: CollectionId;
+    type: LibrarySubCollectionType;
+    miniPicker: true;
+  }): MiniPickerCollectionFolderItem | undefined;
+
+  (params: {
+    collectionId: CollectionId;
+    type: LibrarySubCollectionType;
+    miniPicker?: false | undefined;
+  }): OmniPickerCollectionItem | undefined;
+};
+
+type LibraryPlugin = {
+  isEnabled: boolean;
+  getDataStudioLibraryRoutes: () => ReactNode;
+  useGetLibraryCollection: (params?: { skip?: boolean }) => {
+    data: undefined | LibraryCollection;
+    isLoading: boolean;
+  };
+  useGetLibraryChildCollectionByType: ({
+    skip,
+    type,
+  }: {
+    skip?: boolean;
+    type: CollectionType;
+  }) => {
+    data: CollectionItem | undefined;
+    isLoading: boolean;
+  };
+  useGetResolvedLibraryCollection: (params?: { skip?: boolean }) => {
+    data: undefined | LibraryCollection | CollectionItem;
+    isLoading: boolean;
+  };
+  getCollectionPickerItems: ({
+    parentItem,
+    items,
+  }: {
+    parentItem: OmniPickerItem;
+    items: CollectionItem[];
+  }) => OmniPickerItem[] | undefined;
+  getEntityPickerSyntheticLibraryItem: GetEntityPickerSyntheticLibraryItemFunction;
+  CreateLibraryModal: ComponentType<CreateLibraryModalProps>;
+  PublishTablesModal: ComponentType<PublishTablesModalProps>;
+  UnpublishTablesModal: ComponentType<UnpublishTablesModalProps>;
+  useGetLibraryCollectionQuery: UseQuery<
+    QueryDefinition<void, BaseQueryFn, TagType, GetLibraryCollectionResponse>
+  >;
+  getLibraryCollectionEmptyStateMessages: (type: LibrarySubCollectionType) => {
+    title: string;
+    description: string;
+  };
+  isLibraryCollectionType: (
+    type?: string | null,
+  ) => type is LibraryCollectionType;
+  isLibrarySubCollectionType: (
+    type?: string | null,
+  ) => type is LibrarySubCollectionType;
+  isLibraryDataCollectionType: (type?: string | null) => type is "library-data";
+};
+
+const getDefaultPluginLibrary = (): LibraryPlugin => ({
+  isEnabled: false,
+  getDataStudioLibraryRoutes: () => null,
+  useGetLibraryCollection: () => ({ isLoading: false, data: undefined }),
+  useGetLibraryChildCollectionByType: () => ({
+    data: undefined,
+    isLoading: false,
+  }),
+  useGetResolvedLibraryCollection: () => ({
+    isLoading: false,
+    data: undefined,
+  }),
+  getCollectionPickerItems: () => undefined,
+  getEntityPickerSyntheticLibraryItem: () => undefined,
+  CreateLibraryModal:
+    // Unjustified type cast. FIXME
+    PluginPlaceholder as ComponentType<CreateLibraryModalProps>,
+  PublishTablesModal:
+    // Unjustified type cast. FIXME
+    PluginPlaceholder as ComponentType<PublishTablesModalProps>,
+  UnpublishTablesModal:
+    // Unjustified type cast. FIXME
+    PluginPlaceholder as ComponentType<UnpublishTablesModalProps>,
+  useGetLibraryCollectionQuery:
+    // Unjustified type cast. FIXME
+    (() => []) as unknown as LibraryPlugin["useGetLibraryCollectionQuery"],
+  getLibraryCollectionEmptyStateMessages: () => ({
+    title: "",
+    description: "",
+  }),
+  isLibraryCollectionType: (
+    _type?: string | null,
+  ): _type is LibraryCollectionType => false,
+  isLibrarySubCollectionType: (
+    _type?: string | null,
+  ): _type is LibrarySubCollectionType => false,
+  isLibraryDataCollectionType: (
+    _type?: string | null,
+  ): _type is "library-data" => false,
+});
+
+export const PLUGIN_LIBRARY = definePluginSlot(getDefaultPluginLibrary);

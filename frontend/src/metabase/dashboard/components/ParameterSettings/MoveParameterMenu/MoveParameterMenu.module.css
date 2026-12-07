@@ -1,0 +1,28 @@
+/* While closed, the Select looks like the default Button next to it ("Disconnect from cards"). */
+.CollapsedMoveParameterMenuInput[data-variant="default"] {
+  --input-border-color: var(--mb-color-border-neutral-strong);
+  --input-ring: var(--mantine-shadow-xs);
+
+  text-align: center;
+  cursor: pointer;
+  color: transparent;
+
+  &:hover:not(:disabled) {
+    background-color: var(--mb-color-button-default-neutral-hover);
+  }
+}
+
+.CollapsedMoveParameterMenuInputWrapper {
+  position: relative;
+
+  &::after {
+    content: attr(data-label);
+    color: var(--mb-color-button_label-default-neutral-default);
+    font-weight: 700;
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+  }
+}

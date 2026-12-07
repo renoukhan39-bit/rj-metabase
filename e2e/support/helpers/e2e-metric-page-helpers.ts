@@ -1,0 +1,19 @@
+const metricAboutPage = () => cy.findByTestId("metric-about-page");
+const metricOverviewPage = () => cy.findByTestId("metric-overview-page");
+const metricQueryEditor = () => cy.findByTestId("metric-query-editor");
+
+export const MetricPage = {
+  aboutPage: metricAboutPage,
+  overviewPage: metricOverviewPage,
+  queryEditor: metricQueryEditor,
+  saveButton: () => metricQueryEditor().findByRole("button", { name: "Save" }),
+  header: () => cy.findByTestId("metric-header"),
+  moreMenu: () => cy.findByLabelText("More options"),
+  aboutTab: () => MetricPage.header().findByText("About"),
+  overviewTab: () => MetricPage.header().findByText("Overview"),
+  definitionTab: () => MetricPage.header().findByText("Definition"),
+  dimensionsTab: () => MetricPage.header().findByText("Dimensions"),
+  dependenciesTab: () => MetricPage.header().findByText("Dependencies"),
+  historyTab: () => MetricPage.header().findByText("History"),
+  exploreLink: () => cy.findByTestId("explore-link"),
+};

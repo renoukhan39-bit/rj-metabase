@@ -1,0 +1,65 @@
+import { METABASE_SECRET_KEY } from "e2e/support/cypress_data";
+import { getCSVWithHeaderRow } from "e2e/support/helpers/e2e-content-translation-helpers";
+import type { DictionaryArray, DictionaryResponse } from "metabase-types/api";
+
+export const uploadTranslationDictionary = (rows: DictionaryArray) => {
+  cy.intercept("POST", "/api/ee/content-translation/upload-dictionary").as(
+    "uploadDictionary",
+  );
+  cy.signInAsAdmin();
+  cy.visit("/embedding/localization");
+
+  cy.findByTestId("content-localization-setting").findByText(
+    /Upload edited translation dictionary/,
+  );
+
+  cy.get("#content-translation-dictionary-upload-input").selectFile(
+    {
+      contents: Cypress.Buffer.from(getCSVWithHeaderRow(rows)),
+      fileName: "file.csv",
+      mimeType: "text/csv",
+    },
+    { force: true },
+  );
+
+  cy.findByRole("dialog", { name: /upload new dictionary/i })
+    .button("Replace existing dictionary")
+    .click();
+
+  cy.wait("@uploadDictionary");
+
+  cy.findByRole("heading", {
+    name: "Translate embedded dashboards and questions",
+  }).scrollIntoView();
+};
+
+export const assertOnlyTheseTranslationsAreStored = (
+  rows: DictionaryArray,
+  locale = "de",
+) => {
+  return cy
+    .task("signJwt", {
+      payload: {
+        question: 1,
+        exp: Math.round(Date.now() / 1000) + 10 * 60,
+      },
+      secret: METABASE_SECRET_KEY,
+    })
+    .then((jwtToken) => {
+      cy.log(
+        "A normal user should be able to get the translations via the API",
+      );
+      cy.signInAsNormalUser();
+      cy.request<DictionaryResponse>(
+        "GET",
+        `/api/ee/content-translation/dictionary/${jwtToken}?locale=${locale}`,
+      ).then((interception) => {
+        const { data } = interception.body;
+        const msgstrs = data.map((row) => row.msgstr);
+        expect(msgstrs.toSorted()).to.deep.equal(
+          rows.map((row) => row.msgstr).toSorted(),
+          `The expected translations (length: ${rows.length}) match the actual translations (length: ${msgstrs.length})`,
+        );
+      });
+    });
+};
