@@ -1,0 +1,28 @@
+name: RJ workspace isolation
+
+on:
+  pull_request:
+    paths:
+      - "deploy/workspaces/**"
+      - "Dockerfile.local"
+      - ".github/workflows/ci-rj-workspaces.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: true
+          persist-credentials: false
+      - name: Test workspace configuration
+        run: python3 -m unittest discover -s deploy/workspaces -v
+      - name: Build RJ Metabase from source
+        run: docker build -f Dockerfile.local -t rj-metabase:local .
+      - name: Verify workspace isolation over HTTPS
+        run: bash deploy/workspaces/smoke.sh
