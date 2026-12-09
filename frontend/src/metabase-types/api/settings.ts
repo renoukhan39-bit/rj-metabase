@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import type { InputSettingType } from "./actions";
-import type { ColorSettings } from "./color-settings";
+import type { ClientBrandColors, ColorSettings } from "./color-settings";
 import type { DashboardId } from "./dashboard";
 import type { DatabaseId } from "./database";
 import type { SdkIframeEmbedSetupTheme } from "./embedding-theme";
@@ -199,6 +199,7 @@ export type FontFormat = "woff" | "woff2" | "truetype";
 
 export interface Version {
   tag?: string;
+  hash?: string;
 }
 
 export interface VersionInfoRecord {
@@ -586,6 +587,9 @@ interface SettingsManagerSettings {
 type PrivilegedSettings = AdminSettings & SettingsManagerSettings;
 
 interface PublicSettings {
+  "rj-brand-name": string | null;
+  "rj-brand-logo": string | null;
+  "rj-brand-colors": ClientBrandColors | null;
   "allowed-iframe-hosts": string;
   /** Origin, on a host name of its own, that data apps are served from (MB_ISOLATED_ORIGIN); null when unset (same-origin) or unusable (data apps are refused). */
   "isolated-origin": string | null;

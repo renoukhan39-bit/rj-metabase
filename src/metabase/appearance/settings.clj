@@ -9,7 +9,11 @@
    [metabase.util :as u]
    [metabase.util.fonts :as u.fonts]
    [metabase.util.i18n :refer [deferred-tru tru]]
-   [metabase.util.jvm :as u.jvm]))
+   [metabase.util.jvm :as u.jvm])
+  (:import
+   (java.io ByteArrayInputStream IOException)
+   (javax.imageio ImageIO ImageReader)
+   (javax.imageio.stream MemoryCacheImageInputStream)))
 
 (set! *warn-on-reflection* true)
 
@@ -175,10 +179,39 @@ To change the chart colors:
 
 See [fonts](../configuring-metabase/fonts.md).")
 
+(defsetting rj-brand-name
+  (deferred-tru "Product name displayed to this instance's users.")
+  :encryption         :no
+  :visibility         :public
+  :export?            true
+  :audit              :getter
+  :can-read-from-env? false
+  :setter             (fn [value]
+                        (when-not (or (nil? value) (and (string? value) (<= (count value) 100)))
+                          (throw (ex-info (tru "Enter a product name of at most 100 characters.") {:status-code 400})))
+                        (setting/set-value-of-type! :string :rj-brand-name (some-> value str/trim not-empty))))
+
+(defsetting rj-brand-colors
+  (deferred-tru "Primary interface and chart accent colors for this instance.")
+  :encryption         :no
+  :visibility         :public
+  :type               :json
+  :export?            true
+  :audit              :getter
+  :can-read-from-env? false
+  :setter             (fn [value]
+                        (let [colors (when (map? value) (update-keys value keyword))]
+                          (when-not (or (nil? value)
+                                        (and (= #{:brand :accent0} (set (keys colors)))
+                                             (every? #(and (string? %) (re-matches #"#[0-9a-fA-F]{6}" %))
+                                                     (vals colors))))
+                            (throw (ex-info (tru "Choose two six-digit hex colors.") {:status-code 400})))
+                          (setting/set-value-of-type! :json :rj-brand-colors colors))))
+
 (defn application-color
   "The primary color, a.k.a. brand color"
   []
-  (or (:brand (application-colors)) "#509EE3"))
+  (or (:brand (rj-brand-colors)) (:brand (application-colors)) "#176B70"))
 
 (defn secondary-chart-color
   "The first 'Additional chart color'"
@@ -277,6 +310,43 @@ See [fonts](../configuring-metabase/fonts.md).")
         (str "api/session/illustration/" (name setting-key) "?v=" image-hash)
         raw))))
 
+(def ^:private max-brand-logo-bytes (* 256 1024))
+
+(defn- valid-brand-png? [value]
+  ;; Bound the compressed input before base64 decoding and the dimensions before pixel decoding.
+  (when (and (string? value)
+             (<= (count value) (+ (count "data:image/png;base64,") (* 4 (quot (+ max-brand-logo-bytes 2) 3))))
+             (str/starts-with? value "data:image/png;base64,"))
+    (when-let [{:keys [^bytes bytes]} (parse-image-data-uri value)]
+      (when (<= (alength bytes) max-brand-logo-bytes)
+        (with-open [input (MemoryCacheImageInputStream. (ByteArrayInputStream. bytes))]
+          (let [^ImageReader reader (.next (ImageIO/getImageReadersByFormatName "png"))]
+            (try
+              (.setInput reader input true true)
+              (and (<= 1 (.getWidth reader 0) 1024)
+                   (<= 1 (.getHeight reader 0) 1024)
+                   (some? (.read reader 0)))
+              (catch IOException _ false)
+              (finally (.dispose reader)))))))))
+
+(defsetting rj-brand-logo
+  (deferred-tru "Client logo shown in the navigation, on sign-in, and in notifications.")
+  :encryption         :no
+  :visibility         :public
+  :type               :string
+  :audit              :never
+  :can-read-from-env? false
+  :getter             (illustration-getter :rj-brand-logo)
+  :setter             (fn [value]
+                        (when-not (or (nil? value) (valid-brand-png? value))
+                          (throw (ex-info (tru "Choose a PNG up to 256 KiB and 1024 × 1024 pixels.")
+                                          {:status-code 400})))
+                        (setting/set-value-of-type! :string :rj-brand-logo value)))
+
+(def served-image-settings
+  "Settings whose uploaded images are available through the session illustration endpoint."
+  (conj custom-illustration-settings :rj-brand-logo))
+
 (defsetting login-page-illustration-custom
   (deferred-tru "The custom illustration for the login page.")
   :encryption :no
@@ -351,7 +421,7 @@ See [fonts](../configuring-metabase/fonts.md).")
   "The uploaded image of the custom illustration setting `setting-key` as `{:content-type :media-type :bytes :hash}`,
   or nil if there is none."
   [setting-key]
-  (when (and (contains? custom-illustration-settings setting-key)
+  (when (and (contains? served-image-settings setting-key)
              (setting/get setting-key))
     (parsed-illustration setting-key (setting/get-value-of-type :string setting-key))))
 

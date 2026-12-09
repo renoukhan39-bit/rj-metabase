@@ -1,0 +1,27 @@
+# Use alongside docker-compose.local.yml after completing first-admin setup on loopback.
+services:
+  gateway:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    configs:
+      - source: domain-routes
+        target: /etc/caddy/Caddyfile
+    volumes:
+      - rj-gateway-data:/data
+      - rj-gateway-config:/config
+
+configs:
+  domain-routes:
+    content: |
+      ${RJ_PUBLIC_DOMAIN:?Set RJ_PUBLIC_DOMAIN to your DNS hostname} {
+        @setup path /api/setup /api/setup/*
+        respond @setup 403
+        reverse_proxy rj-metabase:8080
+      }
+
+volumes:
+  rj-gateway-data:
+  rj-gateway-config:

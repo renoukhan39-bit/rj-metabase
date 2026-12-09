@@ -1,5 +1,6 @@
 import { createSelector } from "@reduxjs/toolkit";
 
+import { RJ_PROJECT_URL } from "metabase/common/utils/help-url";
 import type { State } from "metabase/redux/store";
 import { getPlan, getSetting } from "metabase/settings";
 import type { TokenStatus, Version } from "metabase-types/api";
@@ -95,8 +96,9 @@ interface DocsUrlProps {
 
 export const getDocsUrl = (state: State, props: DocsUrlProps) => {
   const url = props.searchQuery
-    ? `https://www.metabase.com/search?${new URLSearchParams({
-        query: props.searchQuery,
+    ? `${RJ_PROJECT_URL}/search?${new URLSearchParams({
+        q: `path:docs ${props.searchQuery}`,
+        type: "code",
       })}`
     : getDocsUrlForVersion(
         getSetting(state, "version"),
@@ -116,36 +118,12 @@ export const getDocsUrlForVersion = (
   page = "",
   anchor = "",
 ) => {
-  let tag = version?.tag;
-  const matches = tag && tag.match(/v[01]\.(\d+)(?:\.\d+)?(-.*)?/);
-
-  if (matches) {
-    if (
-      matches.length > 2 &&
-      matches[2] &&
-      "-snapshot" === matches[2].toLowerCase()
-    ) {
-      // always point -SNAPSHOT suffixes to "latest", since this is likely a development build off of master
-      tag = "latest";
-    } else {
-      // otherwise, it's a regular OSS or EE version string, just link to the major OSS doc link
-      tag = "v0." + matches[1];
-    }
-  } else {
-    // otherwise, just link to the latest tag
-    tag = "latest";
-  }
-
-  if (page) {
-    page = `${page}.html`;
-  }
-
-  if (anchor) {
-    anchor = `#${anchor}`;
-  }
-
-  // eslint-disable-next-line metabase/no-unconditional-metabase-links-render -- This function is only used by this file and "metabase/utils/settings"
-  return `https://www.metabase.com/docs/${tag}/${page}${anchor}`;
+  const revision =
+    version?.hash && /^[a-f\d]{7,40}$/i.test(version.hash)
+      ? version.hash
+      : "main";
+  const file = page || "README";
+  return `${RJ_PROJECT_URL}/blob/${revision}/docs/${file}.md${anchor ? `#${anchor}` : ""}`;
 };
 
 interface UpgradeUrlOpts {

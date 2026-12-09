@@ -1,7 +1,9 @@
 (ns metabase.channel.email.logo
   (:require
    [clojure.string :as str]
+   [metabase.appearance.core :as appearance]
    [metabase.channel.render.core :as channel.render]
+   [metabase.system.core :as system]
    [metabase.util.jvm :as u.jvm]))
 
 (set! *warn-on-reflection* true)
@@ -20,15 +22,17 @@
   "Create a logo bundle from the application logo URL.
    Returns {:image-src <url-or-cid> :attachment <attachment-map-or-nil>}.
    For data URIs, converts to an embedded attachment for email compatibility.
-   For the default logo asset path, uses the static Metabase logo URL."
+   For the default logo asset path, uses the instance's public URL and current RJ or client logo."
   [logo-url]
   (cond
     (nil? logo-url)
     nil
 
     (= logo-url "app/assets/img/logo.svg")
-    {:image-src  "http://static.metabase.com/email_logo.png"
-     :attachment nil}
+    (when-let [origin (not-empty (system/site-url))]
+      {:image-src  (str (str/replace origin #"/$" "") "/"
+                        (or (appearance/rj-brand-logo) "app/assets/img/apple-touch-icon.png"))
+       :attachment nil})
 
     (str/starts-with? logo-url "data:")
     (when-let [{:keys [bytes]} (parse-data-uri logo-url)]

@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 
 import { isEmbeddingSdk } from "metabase/embedding-sdk/config";
 import {
@@ -6,7 +6,7 @@ import {
   isStaticEmbedding,
 } from "metabase/embedding/config";
 import type { DisplayTheme } from "metabase/embedding/types";
-import { useUpdateSettingMutation } from "metabase/settings";
+import { useSetting, useUpdateSettingMutation } from "metabase/settings";
 import type { MantineThemeOverride } from "metabase/ui";
 import { mutateColors } from "metabase/ui/colors/colors";
 import { ThemeProvider } from "metabase/ui/components/theme/ThemeProvider";
@@ -22,6 +22,7 @@ import {
 } from "metabase/utils/color-scheme";
 import MetabaseSettings from "metabase/utils/settings";
 import type { ColorSettings } from "metabase-types/api";
+import { clientPalette } from "metabase-types/api/color-settings";
 
 import { AppColorSchemeProvider } from "./AppColorSchemeProvider";
 
@@ -121,13 +122,14 @@ export const AppThemeProvider = (props: AppThemeProviderProps) => {
     ColorSettings | undefined
   >(() => MetabaseSettings.applicationColors());
 
-  const handleUpdateWhitelabelColors = useCallback(
-    (nextColors: ColorSettings) => {
-      mutateColors(nextColors);
-      setWhitelabelColors(nextColors);
-    },
-    [],
+  const clientColors = useSetting("rj-brand-colors");
+  const effectiveColors = useMemo(
+    () => clientPalette(whitelabelColors, clientColors),
+    [clientColors, whitelabelColors],
   );
+  useEffect(() => {
+    mutateColors(effectiveColors);
+  }, [effectiveColors]);
 
   return (
     <AppColorSchemeProvider
@@ -137,8 +139,8 @@ export const AppThemeProvider = (props: AppThemeProviderProps) => {
     >
       <ThemeProvider
         theme={props.theme}
-        whitelabelColors={whitelabelColors}
-        onUpdateWhitelabelColors={handleUpdateWhitelabelColors}
+        whitelabelColors={effectiveColors}
+        onUpdateWhitelabelColors={setWhitelabelColors}
         cssVariablesSelector={isEmbeddingSdk() ? ".mb-wrapper" : undefined}
       >
         {props.children}

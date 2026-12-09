@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Exercise the built image and an HTTPS hostname in a fresh Compose project.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+tmp=$(mktemp -d)
+export RJ_PUBLIC_DOMAIN=analytics.localhost
+project="rj-branding-test-$(openssl rand -hex 6)"
+compose=(docker compose -p "$project" -f docker-compose.local.yml -f docker-compose.domain.yml -f "$tmp/ports.yml")
+cat > "$tmp/ports.yml" <<'YAML'
+services:
+  rj-metabase:
+    ports: !override
+      - target: 8080
+        host_ip: 127.0.0.1
+  gateway:
+    ports: !override
+      - target: 443
+        host_ip: 127.0.0.1
+YAML
+cleanup() {
+  "${compose[@]}" down --volumes --remove-orphans
+  rm -rf "$tmp"
+}
+trap cleanup EXIT
+"${compose[@]}" up -d --no-build
+local_url="http://$("${compose[@]}" port rj-metabase 8080)"
+http=(curl --silent --show-error --noproxy '*' --max-time 30)
+"${http[@]}" -f --retry 120 --retry-all-errors --retry-delay 3 --retry-max-time 360 "$local_url/api/health"
+token=$("${http[@]}" -f "$local_url/api/session/properties" | jq -er '."setup-token"')
+setup=$(jq -n --arg token "$token" --arg password "RJ1!$(openssl rand -hex 16)" \
+  '{token:$token, user:{email:"admin@example.com",first_name:"Brand",last_name:"Admin",password:$password},prefs:{site_name:"Branding test"}}')
+session=$("${http[@]}" -f --json "$setup" "$local_url/api/setup" | jq -er '.id')
+"${compose[@]}" exec -T gateway cat /data/caddy/pki/authorities/local/root.crt > "$tmp/ca.pem"
+target=$("${compose[@]}" port gateway 443)
+origin="https://$RJ_PUBLIC_DOMAIN"
+https=("${http[@]}" --cacert "$tmp/ca.pem" --connect-to "$RJ_PUBLIC_DOMAIN:443:$target")
+admin=(-H "X-Metabase-Session: $session")
+put() {
+  "${https[@]}" -f "${admin[@]}" -X PUT --json "$2" "$origin/api/setting/$1"
+}
+put site-url "$(jq -n --arg url "$origin" '{value:$url}')"
+put rj-brand-name '{"value":"Northwind Analytics"}'
+put rj-brand-colors '{"value":{"brand":"#123456","accent0":"#abcdef"}}'
+asset=resources/frontend_client/app/assets/img/favicon-32x32.png
+put rj-brand-logo "$(jq -n --arg data "$(base64 -w0 "$asset")" '{value:("data:image/png;base64,"+$data)}')"
+properties=$("${https[@]}" -f "$origin/api/session/properties")
+jq -e --arg origin "$origin" '."site-url" == $origin and ."rj-brand-name" == "Northwind Analytics"
+    and ."rj-brand-colors" == {"brand":"#123456","accent0":"#abcdef"}' <<< "$properties"
+logo=$(jq -er '."rj-brand-logo" | select(startswith("api/session/illustration/rj-brand-logo?v="))' <<< "$properties")
+"${https[@]}" -f "$origin/$logo" -o "$tmp/logo.png"
+cmp "$asset" "$tmp/logo.png"
+"${https[@]}" -f "$origin/auth/login" -o "$tmp/login.html"
+grep -Fq '<title>Northwind Analytics</title>' "$tmp/login.html"
+grep -Fq "href=\"$logo\"" "$tmp/login.html"
+code=$("${https[@]}" "${admin[@]}" -o /dev/null -w '%{http_code}' -X PUT --json '{"value":"data:image/png;base64,AAAA"}' "$origin/api/setting/rj-brand-logo")
+test "$code" = 400
+"${https[@]}" -f "$origin/$logo" -o "$tmp/after-invalid.png"
+cmp "$asset" "$tmp/after-invalid.png"
+code=$("${https[@]}" -o /dev/null -w '%{http_code}' -X PUT --json '{"value":"other"}' "$origin/api/setting/rj-brand-name")
+test "$code" = 401
+put rj-brand-logo '{"value":null}'
+"${https[@]}" -f "$origin/api/session/properties" | jq -e '."rj-brand-logo" == null'
