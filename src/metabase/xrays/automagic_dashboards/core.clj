@@ -520,30 +520,25 @@
       (update :fields (partial remove magic.util/key-col?))
       (->> (m/map-vals (comp (partial map ->related-entity) u/one-or-many)))))
 
+(defn- indepth-suggestion
+  [{:keys [root] :as base-context} parent-name {:keys [dimensions metrics filters dashboard-template-name] :as template}]
+  (let [grounded (interesting/identify base-context {:dimension-specs dimensions
+                                                     :metric-specs    metrics
+                                                     :filter-specs    filters})
+        {:keys [description cards] :as dashboard} (generate-base-dashboard base-context template grounded)]
+    (when (and description (seq cards))
+      {:title       ((some-fn :short-title :title) dashboard)
+       :description description
+       :url         (format "%s/rule/%s/%s" (:url root) parent-name dashboard-template-name)})))
+
 (mu/defn- indepth
-  [{:keys [dashboard-templates-prefix url] :as root} :- ::ads/root
+  [{:keys [root] :as base-context} :- ::ads/context
    {:keys [dashboard-template-name]} :- [:maybe dashboard-templates/DashboardTemplate]]
-  (let [base-context (make-base-context root)]
-    (->> (dashboard-templates/get-dashboard-templates (concat dashboard-templates-prefix [dashboard-template-name]))
-         (keep (fn [{indepth-template-name :dashboard-template-name
-                     template-dimensions   :dimensions
-                     template-metrics      :metrics
-                     template-filters      :filters
-                     :as                   indepth}]
-                 (let [grounded-values (interesting/identify
-                                        base-context
-                                        {:dimension-specs template-dimensions
-                                         :metric-specs    template-metrics
-                                         :filter-specs    template-filters})
-                       {:keys [description cards] :as dashboard} (generate-base-dashboard
-                                                                  base-context
-                                                                  indepth
-                                                                  grounded-values)]
-                   (when (and description (seq cards))
-                     {:title       ((some-fn :short-title :title) dashboard)
-                      :description description
-                      :url         (format "%s/rule/%s/%s" url dashboard-template-name indepth-template-name)}))))
-         (hash-map :indepth))))
+  (let [path       (concat (:dashboard-templates-prefix root) [dashboard-template-name])
+        templates  (dashboard-templates/get-dashboard-templates path)
+        suggestion (partial indepth-suggestion base-context dashboard-template-name)]
+    {:indepth         (keep suggestion (remove :dashboard_pack templates))
+     :dashboard-packs (->> templates (filter :dashboard_pack) (sort-by :dashboard-template-name) (keep suggestion))}))
 
 (defn- drilldown-fields
   [root available-dimensions]
@@ -666,27 +661,35 @@
 (mu/defn- related
   "Build a balanced list of related X-rays. General composition of the list is determined for each
    root type individually via `related-selectors`. That recipe is then filled round-robin style."
-  [root                 :- ::ads/root
+  [{:keys [root] :as base-context} :- ::ads/context
    available-dimensions :- ::ads/dim-name->matching-fields
    dashboard-template   :- [:maybe dashboard-templates/DashboardTemplate]]
-  (->> (merge (indepth root dashboard-template)
-              (drilldown-fields root available-dimensions)
-              (related-entities root)
-              (comparisons root))
-       (fill-related max-related (get related-selectors (-> root :entity mi/model)))))
+  (let [model       (-> root :entity mi/model)
+        {:keys [indepth dashboard-packs]} (indepth base-context dashboard-template)
+        suggestions (merge {:indepth indepth}
+                           (drilldown-fields root available-dimensions)
+                           (related-entities root)
+                           (comparisons root))]
+    (merge (when (and (#{:model/Table :model/Segment} model) (seq dashboard-packs))
+             {:dashboard-packs dashboard-packs})
+           (fill-related max-related (get related-selectors model) suggestions))))
 
 (mu/defn- generate-dashboard
   "Produce a fully-populated dashboard from the base context for an item and a dashboard template."
-  [{{:keys [show url query-filter] :as root} :root :as base-context} :- ::ads/context
+  [{{:keys [show url query-filter]} :root :as base-context} :- ::ads/context
    {:as dashboard-template} :- dashboard-templates/DashboardTemplate
    {grounded-dimensions :dimensions :as grounded-values} :- ::ads/grounded-values]
   (let [show      (or show max-cards)
         dashboard (generate-base-dashboard base-context dashboard-template grounded-values)]
+    (when (and (:dashboard_pack dashboard-template)
+               (or (empty? (matching-dashboard-templates [dashboard-template] (:root base-context)))
+                   (empty? (:cards dashboard))))
+      (throw (ex-info (tru "This dashboard pack is unavailable for this table.") {:status-code 400})))
     (-> dashboard
         (populate/create-dashboard show)
         (assoc
          :related (related
-                   root grounded-dimensions
+                   base-context grounded-dimensions
                    dashboard-template)
          :more (when (and (not= show :all)
                           (-> dashboard :cards count (> show)))

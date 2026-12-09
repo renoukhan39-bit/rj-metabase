@@ -16,6 +16,12 @@ const RELATED_CONTENT: Record<
   keyof RelatedDashboardXRays,
   { title: string; icon: IconName }
 > = {
+  "dashboard-packs": {
+    get title() {
+      return t`Dashboard packs`;
+    },
+    icon: "dashboard",
+  },
   compare: {
     get title() {
       return t`Compare`;

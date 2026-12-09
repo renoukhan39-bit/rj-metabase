@@ -1,0 +1,52 @@
+title: Customer acquisition for [[this]]
+description: Explore signup trends and see which sources bring in customers.
+applies_to: UserTable
+dashboard_pack: true
+dimensions:
+  - Signup: JoinTimestamp
+  - Signup: JoinDate
+  - Signup:
+      field_type: CreationTimestamp
+      score: 90
+  - Signup:
+      field_type: CreationDate
+      score: 90
+  - Signup:
+      field_type: HasDate
+      named: "^(signup_date|signed_up_at|joined_at|created_at)$"
+      score: 80
+  - Channel: Source
+metrics:
+  - Customers: [count]
+filters:
+  - RecentSignups: [time-interval, [dimension, Signup], -30, day]
+dashboard_filters:
+  - Signup
+  - Channel
+cards:
+  - RecentCustomers:
+      title: Signups in the last 30 days
+      visualization: scalar
+      metrics: Customers
+      filters: RecentSignups
+  - MonthlySignups:
+      title: Signups per month
+      visualization: line
+      dimensions:
+        - Signup: {aggregation: month}
+      metrics: Customers
+      width: 18
+  - ChannelMix:
+      title: Customers by acquisition source
+      visualization: row
+      dimensions: Channel
+      metrics: Customers
+      order_by:
+        - Customers: descending
+  - ChannelTrends:
+      title: Monthly signups by source
+      visualization: bar
+      dimensions:
+        - Signup: {aggregation: month}
+        - Channel
+      metrics: Customers
