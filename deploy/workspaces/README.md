@@ -90,5 +90,6 @@ bash deploy/workspaces/smoke.sh
 The smoke test uses the built RJ image, Docker Compose, Bash 4+, OpenSSL, curl
 8+ and jq. It starts a disposable project on loopback ports, provisions two
 admins, connects a warehouse and creates a dashboard in each workspace, then
-publishes both. It checks their data and sessions through HTTPS and removes its
-test volumes on exit.
+publishes both. It signs in at each hostname, opens the saved dashboard, queries
+customer-specific rows and checks that the other customer's session is rejected.
+It removes its test volumes on exit.
