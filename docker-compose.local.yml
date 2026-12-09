@@ -17,5 +17,21 @@ services:
     volumes:
       - rj-metabase-data:/app/data
 
+  rj-billing:
+    image: rj-billing:local
+    build:
+      context: .
+      dockerfile: services/rj-billing/Dockerfile
+    ports:
+      - "127.0.0.1:${RJ_BILLING_PORT:-8090}:8090"
+    environment:
+      RJ_BILLING_PORT: "8090"
+      RJ_BILLING_DATA_FILE: /app/data/billing-state.json
+      RJ_STRIPE_WEBHOOK_SECRET: "${RJ_STRIPE_WEBHOOK_SECRET:-}"
+      RJ_RAZORPAY_WEBHOOK_SECRET: "${RJ_RAZORPAY_WEBHOOK_SECRET:-}"
+    volumes:
+      - rj-billing-data:/app/data
+
 volumes:
   rj-metabase-data:
+  rj-billing-data:
