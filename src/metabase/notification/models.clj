@@ -525,7 +525,9 @@
   "Set of valid send conditions for NotificationCard."
   #{:has_result
     :goal_above
-    :goal_below})
+    :goal_below
+    :change_up
+    :change_down})
 
 (t2/deftransforms :model/NotificationCard
   {:send_condition (mi/transform-validator mi/transform-keyword (partial mi/assert-enum card-subscription-send-conditions))})
@@ -546,10 +548,19 @@
                                                 [:cache_invalidated_at   {:optional true} RowTimestamp]
                                                 [:initially_published_at {:optional true} RowTimestamp]]]]]
    [:send_condition  {:optional true} (ms/enum-decode-keyword card-subscription-send-conditions)]
+   [:change_bps      {:optional true} [:maybe ::notification.schema/change-bps]]
    [:send_once       {:optional true} :boolean]
    [:disable_links   {:optional true} [:maybe :boolean]]
    [:created_at      {:optional true} RowTimestamp]
    [:updated_at      {:optional true} RowTimestamp]])
+
+(defn- valid-change-threshold? [{:keys [send_condition change_bps]}]
+  (or (not (#{:change_up :change_down} (keyword send_condition)))
+      (some? change_bps)))
+
+(defn- validate-change-threshold [schema]
+  [:and schema [:fn {:error/message "A percentage change alert requires a threshold in basis points."}
+                valid-change-threshold?]])
 
 (defn- notification-card-schema
   [{:keys [with-id?]}]
@@ -560,11 +571,11 @@
 
 (mr/def ::NotificationCard
   "Schema for :model/NotificationCard."
-  (notification-card-schema {:with-id? true}))
+  (validate-change-threshold (notification-card-schema {:with-id? true})))
 
 (mr/def ::CreateNotificationCardParams
   "Schema for :model/NotificationCard on a create request."
-  (notification-card-schema {:with-id? false}))
+  (validate-change-threshold (notification-card-schema {:with-id? false})))
 
 (t2/define-before-insert :model/NotificationCard
   [instance]
@@ -582,7 +593,7 @@
 
 (def ^:private card-update-columns
   "The columns of the NotificationCard payload that an update writes."
-  [:send_condition :send_once :card_id])
+  [:send_condition :change_bps :send_once :card_id])
 
 (def ^:private subscription-columns
   "The columns of a NotificationSubscription that an update writes."
@@ -607,8 +618,9 @@
 
 (mr/def ::NotificationCardUpdate
   "::NotificationCard restricted to what the update writes - `:id` comes from the URL's notification."
-  (into [:map {:closed true}]
-        (filterv (comp (set card-update-columns) first) notification-card-entries)))
+  (validate-change-threshold
+   (into [:map {:closed true}]
+         (filterv (comp (set card-update-columns) first) notification-card-entries))))
 
 ;; ------------------------------------------------------------------------------------------------;;
 ;;                                            Helpers                                              ;;
@@ -1077,13 +1089,15 @@
   it has another id, update it when its columns differ."
   [existing new]
   (let [columns (select-keys new card-update-columns)]
+    (when (and new (not (valid-change-threshold? (merge existing columns))))
+      (throw (ex-info (tru "A percentage change alert requires a threshold in basis points.") {:status-code 400})))
     (cond
       (nil? new)                       (when existing
                                          (notification.db/delete-part-rows! :model/NotificationCard [(:id existing)]))
       (nil? existing)                  (notification.db/insert-part-rows! :model/NotificationCard [columns])
       (not= (:id new) (:id existing))  (do (notification.db/delete-part-rows! :model/NotificationCard [(:id existing)])
                                            (notification.db/insert-part-rows! :model/NotificationCard [columns]))
-      (not= (select-keys new [:send_condition :send_once]) (select-keys existing [:send_condition :send_once]))
+      (not= columns (select-keys existing (keys columns)))
       (notification.db/update-part-rows! :model/NotificationCard [(assoc columns :id (:id existing))]))))
 
 (defn- template-write
@@ -1326,5 +1340,5 @@
   {:skip? false})
 
 (defmethod change-log/spec :model/NotificationCard [_model]
-  {:track [:card_id :send_once :send_condition :disable_links]
+  {:track [:card_id :send_once :send_condition :change_bps :disable_links]
    :skip  []})

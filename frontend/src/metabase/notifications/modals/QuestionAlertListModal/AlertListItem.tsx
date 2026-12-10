@@ -78,7 +78,7 @@ export const AlertListItem = ({
       onClick={handleEdit}
     >
       <Text className={S.itemTitle} size="md" lineClamp={1} fw="bold">
-        {formatTitle(alert.payload?.send_condition)}
+        {formatTitle(alert.payload?.send_condition, alert.payload?.change_bps)}
       </Text>
       <Group gap="xxs" align="center" c="text-secondary">
         {subscription && (
@@ -143,8 +143,16 @@ export const AlertListItem = ({
   );
 };
 
-const formatTitle = (sendCondition?: NotificationCardSendCondition): string => {
+const formatTitle = (
+  sendCondition?: NotificationCardSendCondition,
+  changeBps?: number | null,
+): string => {
+  const percent = (changeBps ?? 0) / 100;
   switch (sendCondition) {
+    case "change_up":
+      return t`Alert when the value rises by at least ${percent}%`;
+    case "change_down":
+      return t`Alert when the value drops by at least ${percent}%`;
     case "has_result":
       return t`Alert when this has results`;
     case "goal_above":

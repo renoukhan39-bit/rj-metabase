@@ -130,4 +130,5 @@
                                                              {:channel.render/goal-values goal-values}))
                                            :raw_data      (qp-result->raw-data (:result card_part))}
                       :sent_at            (t/offset-date-time)}]
-    [{:body request-body}]))
+    [{:body (cond-> request-body
+              (:period_change payload) (assoc-in [:data :period_change] (:period_change payload)))}]))

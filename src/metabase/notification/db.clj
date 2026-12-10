@@ -31,6 +31,7 @@
   [:map {:closed true}
    [:card_id         {:optional true} [:maybe ::lib.schema.id/card]]
    [:send_once       {:optional true} [:maybe :boolean]]
+   [:change_bps      {:optional true} [:maybe ::notification.schema/change-bps]]
    [:send_condition  {:optional true} [:maybe [:or :keyword :string]]]
    [:disable_links   {:optional true} [:maybe :boolean]]])
 

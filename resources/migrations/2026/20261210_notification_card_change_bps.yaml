@@ -1,0 +1,17 @@
+databaseChangeLog:
+  - changeSet:
+      id: m9t3qp
+      author: codex
+      comment: Store the percentage threshold for period-over-period question alerts.
+      changes:
+        - addColumn:
+            tableName: notification_card
+            columns:
+              - column:
+                  name: change_bps
+                  type: int
+                  remarks: Percentage change threshold in basis points (100 equals one percent).
+      rollback:
+        - dropColumn:
+            tableName: notification_card
+            columnName: change_bps

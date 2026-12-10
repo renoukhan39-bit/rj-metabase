@@ -243,6 +243,8 @@
                                     :computed {:subject         (case (keyword (:send_condition notification_card))
                                                                   :goal_above (trs "Alert: {0} has reached its goal" (:name card))
                                                                   :goal_below (trs "Alert: {0} has gone below its goal" (:name card))
+                                                                  :change_up  (trs "Alert: {0} has spiked" (:name card))
+                                                                  :change_down (trs "Alert: {0} has dropped" (:name card))
                                                                   :has_result (trs "Alert: {0} has results" (:name card)))
                                                :icon_cid        (:content-id icon-attachment)
                                                :content         html-content

@@ -20,6 +20,10 @@ import {
 } from "metabase/current-user";
 import { isEmbeddingSdk } from "metabase/embedding-sdk/config";
 import {
+  isChangeTrigger,
+  parseChangePercent,
+} from "metabase/notifications/period-change";
+import {
   alertHasValidTarget,
   alertIsValid,
   getAlertTriggerOptions,
@@ -41,6 +45,7 @@ import {
   Stack,
   Switch,
   Text,
+  TextInput,
   rem,
 } from "metabase/ui";
 import type Question from "metabase-lib/v1/Question";
@@ -76,6 +81,14 @@ function getAlertTriggerOptionsMap(
       label: isMetric
         ? t`When this metric has results`
         : t`When this question has results`,
+    },
+    change_up: {
+      value: "change_up",
+      label: t`When the value spikes by a percentage`,
+    },
+    change_down: {
+      value: "change_down",
+      label: t`When the value drops by a percentage`,
     },
     goal_above: {
       value: "goal_above" as const,
@@ -171,11 +184,16 @@ export const CreateOrEditQuestionAlertModal = ({
 
   const triggerOptions = useMemo(() => {
     const optionsMap = getAlertTriggerOptionsMap(question);
-    return getAlertTriggerOptions({
+    const options = getAlertTriggerOptions({
       question,
       visualizationSettings,
-    }).map((trigger) => optionsMap[trigger]);
-  }, [question, visualizationSettings]);
+    });
+    const saved = editingNotification?.payload?.send_condition;
+    if (saved && isChangeTrigger(saved) && !options.includes(saved)) {
+      options.push(saved);
+    }
+    return options.map((trigger) => optionsMap[trigger]);
+  }, [question, visualizationSettings, editingNotification]);
 
   const hasSingleTriggerOption = triggerOptions.length === 1;
 
@@ -363,12 +381,21 @@ export const CreateOrEditQuestionAlertModal = ({
                 value={notification.payload?.send_condition}
                 w={276}
                 onChange={(value) => {
+                  const wasChangeTrigger = isChangeTrigger(
+                    notification.payload?.send_condition,
+                  );
+                  const threshold = wasChangeTrigger
+                    ? notification.payload?.change_bps
+                    : 1000;
                   setNotification({
                     ...notification,
                     payload: {
                       ...notification.payload,
                       card_id: notification.payload?.card_id ?? questionId,
                       send_condition: value,
+                      change_bps: isChangeTrigger(value)
+                        ? threshold
+                        : null,
                       send_once: false,
                     },
                   });
@@ -376,6 +403,30 @@ export const CreateOrEditQuestionAlertModal = ({
               />
             )}
           </Flex>
+          {notification.payload &&
+            isChangeTrigger(notification.payload.send_condition) && (
+              <TextInput
+                label={t`Minimum change (%)`}
+                description={t`Compare the last two completed periods. The earlier value must be nonzero.`}
+                inputMode="decimal"
+                defaultValue={(notification.payload.change_bps ?? 1000) / 100}
+                error={
+                  notification.payload.change_bps == null &&
+                  t`Enter a positive percentage with up to two decimal places.`
+                }
+                onChange={(event) => {
+                  if (notification.payload) {
+                    setNotification({
+                      ...notification,
+                      payload: {
+                        ...notification.payload,
+                        change_bps: parseChangePercent(event.currentTarget.value),
+                      },
+                    });
+                  }
+                }}
+              />
+            )}
         </AlertModalSettingsBlock>
         <AlertModalSettingsBlock
           title={t`When do you want to check this?`}
