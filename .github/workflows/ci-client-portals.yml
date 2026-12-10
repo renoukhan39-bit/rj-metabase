@@ -1,0 +1,47 @@
+name: Client portals
+
+on:
+  pull_request:
+    paths:
+      - "deploy/client-portals/**"
+      - "docker-compose.portals.yml"
+      - ".github/workflows/ci-client-portals.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: true
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Test and build the portal distribution
+        working-directory: deploy/client-portals
+        run: |
+          npm test
+          npm run build
+          tar -xzf rj-metabase-client-portals-*.tgz -C "$RUNNER_TEMP"
+      - name: Verify Compose configuration and build both production images
+        run: |
+          export MB_EMBEDDING_SECRET_KEY="$(openssl rand -hex 32)"
+          echo "::add-mask::$MB_EMBEDDING_SECRET_KEY"
+          echo "MB_EMBEDDING_SECRET_KEY=$MB_EMBEDDING_SECRET_KEY" >> "$GITHUB_ENV"
+          export RJ_PORTAL_CONFIG="$PWD/deploy/client-portals/portals.example.json"
+          export RJ_PORTAL_ORIGIN=http://127.0.0.1:8090 RJ_METABASE_ORIGIN=http://127.0.0.1:8080
+          docker compose -f docker-compose.local.yml -f docker-compose.portals.yml config --quiet
+          docker compose -f docker-compose.local.yml -f docker-compose.portals.yml build
+          docker compose -f docker-compose.local.yml -f docker-compose.portals.yml up -d rj-metabase
+      - name: Exercise embedded dashboards in Chrome
+        run: |
+          python3 -m venv "$RUNNER_TEMP/portal-venv"
+          "$RUNNER_TEMP/portal-venv/bin/pip" install playwright==1.55.0
+          curl --fail --retry 100 --retry-delay 3 --retry-connrefused -sS http://127.0.0.1:8080/api/health
+          "$RUNNER_TEMP/portal-venv/bin/python" deploy/client-portals/test/live_metabase.py "$RUNNER_TEMP/package"
