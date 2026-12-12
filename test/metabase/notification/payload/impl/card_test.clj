@@ -959,6 +959,9 @@
               (outcome data :change_up 1000)))
       (is (= :change-not-met (first (outcome data :change_up 1001))))
       (is (= :change-not-met (first (outcome data :change_down 1000)))))
+    (testing "undated rows cannot displace or invalidate the two completed periods"
+      (is (= (outcome data :change_up 1000)
+             (outcome (update data :rows conj [nil 999]) :change_up 1000))))
     (testing "negative baseline, exact decimals, columns in either order"
       (is (=? [nil {:direction "down" :previous_value -100M :current_value -100.01M}]
               (outcome (assoc data :cols [money date] :rows [[-100M day-1] [-100.01M day-2]]) :change_down 1))))
@@ -984,17 +987,33 @@
                            "UNION ALL SELECT CAST('%s' AS DATE), 100")
                       (.minusDays today 1) (.minusDays today 2))]
     (mt/with-temporary-setting-values [report-timezone "UTC"]
-      (doseq [[condition expected-count] [[:change_down 1] [:change_up 0]]]
-        (notification.tu/with-card-notification
-          [notification {:card {:dataset_query (mt/native-query {:query query})}
-                         :notification-card {:send_condition condition :change_bps 2000}
-                         :handlers [@notification.tu/default-email-handler]}]
-          (notification.tu/test-send-notification!
-           notification
-           {:channel/email
-            (fn [emails]
-              (is (= expected-count (count emails)))
-              (when (pos? expected-count)
-                (is (= "Alert: Card notification test card has dropped" (:subject (first emails))))
-                (is (= {"Dropped from 100 to 80" true}
-                       (goal-message (first emails) #"Dropped from 100 to 80")))))}))))))
+      (notification.tu/with-notification-testing-setup!
+        (mt/with-temp [:model/Channel {http-id :id} {:type :channel/http
+                                                    :details {:url "https://example.org/alerts" :auth-method "none"}}]
+          (doseq [[condition expected-count] [[:change_down 1] [:change_up 0]]]
+            (notification.tu/with-card-notification
+              [notification {:card              {:dataset_query (mt/native-query {:query query})}
+                             :notification-card {:send_condition condition :change_bps 2000}
+                             :handlers          [@notification.tu/default-email-handler
+                                                 notification.tu/default-slack-handler
+                                                 {:channel_type :channel/http :channel_id http-id}]}]
+              (notification.tu/test-send-notification!
+               notification
+               {:channel/email
+                (fn [emails]
+                  (is (= expected-count (count emails)))
+                  (when (pos? expected-count)
+                    (is (= "Alert: Card notification test card has dropped" (:subject (first emails))))
+                    (is (= {"Dropped from 100 to 80" true}
+                           (goal-message (first emails) #"Dropped from 100 to 80")))))
+                :channel/slack
+                (fn [messages]
+                  (is (= expected-count (count messages)))
+                  (when (pos? expected-count)
+                    (is (str/includes? (get-in (first messages) [:blocks 1 :text :text]) "Dropped from 100 to 80"))))
+                :channel/http
+                (fn [requests]
+                  (is (= expected-count (count requests)))
+                  (when (pos? expected-count)
+                    (is (=? {:previous_value 100 :current_value 80 :direction "down" :threshold_bps 2000}
+                            (get-in (first requests) [:body :data :period_change])))))}))))))))

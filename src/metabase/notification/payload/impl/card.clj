@@ -60,7 +60,8 @@
                 (if slot
                   (assoc pair slot (if (contains? pair slot) ::duplicate [start (nth row (- 1 date-col) nil)]))
                   pair))
-              (reduced nil)))
+              ;; A null date from an ungrouped bucket cannot belong to either period.
+              pair))
           {} rows))
 
 (defn- compare-periods [{:keys [previous current]} ^Period step {:keys [send_condition change_bps]}]

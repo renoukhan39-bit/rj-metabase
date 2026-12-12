@@ -32,8 +32,13 @@ jobs:
             frontend/src/metabase/notifications/period-change.unit.spec.ts \
             frontend/src/metabase/notifications/modals/CreateOrEditQuestionAlertModal/CreateOrEditQuestionAlertModal.unit.spec.tsx
       - name: Test API persistence, evaluation and delivery
-        run: |
-          docker run --rm rj-money-alerts ./bin/test-agent --oss :only \
-            '[metabase.notification.api.notification-test/period-change-configuration-test
-              metabase.notification.payload.impl.card-test/period-change-eligibility-test
-              metabase.notification.payload.impl.card-test/period-change-email-test]'
+        if: success() || failure()
+        run: >-
+          docker run --rm
+          -v "$PWD/test:/app/test:ro" -v "$PWD/test_config:/app/test_config:ro"
+          -v "$PWD/test_modules:/app/test_modules:ro" -v "$PWD/test_resources:/app/test_resources:ro"
+          rj-money-alerts ./bin/test-agent --oss :only
+          '[metabase.notification.api.notification-test/period-change-configuration-test
+          metabase.notification.payload.impl.card-test/period-change-eligibility-test
+          metabase.notification.payload.impl.card-test/period-change-email-test
+          metabase.notification.payload.impl.card-test/send-condition-dynamic-goal-test]'
