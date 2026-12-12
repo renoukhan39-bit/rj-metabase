@@ -20,6 +20,7 @@ import { DEFAULT_TEST_QUERY, SAMPLE_PROVIDER } from "metabase-lib/test-helpers";
 import Question from "metabase-lib/v1/Question";
 import type {
   ChannelSpec,
+  DatasetColumn,
   GoalValue,
   Notification,
   NotificationChannel,
@@ -28,6 +29,7 @@ import type {
 } from "metabase-types/api";
 import {
   createMockCard,
+  createMockColumn,
   createMockTokenFeatures,
   createMockUser,
   createMockUserInfo,
@@ -84,6 +86,41 @@ describe("CreateOrEditQuestionAlertModal", () => {
     expect(
       screen.getByRole("option", { name: "When results go below the goal" }),
     ).toBeInTheDocument();
+  });
+
+  it.each([
+    ["When the value spikes by a percentage", "change_up"],
+    ["When the value drops by a percentage", "change_down"],
+  ])("saves the threshold for %s", async (label, condition) => {
+    setupCreateNotificationEndpoint();
+    setup({
+      isAdmin: true,
+      resultMetadata: [
+        createMockColumn({ base_type: "type/Date", unit: "month" }),
+        createMockColumn({
+          base_type: "type/Decimal",
+          semantic_type: "type/Currency",
+        }),
+      ],
+    });
+    await userEvent.click(await screen.findByTestId("alert-goal-select"));
+    await userEvent.click(screen.getByRole("option", { name: label }));
+    const input = screen.getByRole("textbox", { name: "Minimum change (%)" });
+    expect(input).toHaveValue("10");
+    await userEvent.click(screen.getByTestId("select-time"));
+    await userEvent.click(screen.getByRole("option", { name: "8:00" }));
+    await userEvent.clear(input);
+    expect(screen.getByRole("button", { name: "Done" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Send now" })).toBeDisabled();
+    await userEvent.type(input, "7.25");
+    await userEvent.click(screen.getByRole("button", { name: "Done" }));
+    await waitFor(() => {
+      const [call] = fetchMock.callHistory.calls("path:/api/notification");
+      expect(JSON.parse(String(call?.options?.body)).payload).toMatchObject({
+        send_condition: condition,
+        change_bps: 725,
+      });
+    });
   });
 
   it("should display first available channel by default - Email", async () => {
@@ -1034,6 +1071,7 @@ function setup({
   onAlertUpdatedMock = jest.fn(),
   cardType = "question",
   goalValue,
+  resultMetadata,
   users = [],
   cardId = 1,
   visualizationSettings = {
@@ -1053,6 +1091,7 @@ function setup({
   onAlertUpdatedMock?: jest.Mock;
   cardType?: "question" | "model" | "metric";
   goalValue?: GoalValue;
+  resultMetadata?: DatasetColumn[];
   users?: UserListResult[];
   cardId?: number;
   visualizationSettings?: VisualizationSettings;
@@ -1071,6 +1110,7 @@ function setup({
     id: cardId,
     dataset_query: Lib.createTestJsQuery(SAMPLE_PROVIDER, DEFAULT_TEST_QUERY),
     type: cardType,
+    ...(resultMetadata && { result_metadata: resultMetadata }),
     display: "line",
     visualization_settings: createMockVisualizationSettings({
       ...visualizationSettings,

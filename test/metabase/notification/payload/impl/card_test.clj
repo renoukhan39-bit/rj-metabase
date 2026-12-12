@@ -937,3 +937,83 @@
                                      :rows [["text" 120 100]]}}}]
       (is (true? (goal-met? notification-card card-part))
           "Should return true when first numeric column (120) >= Target (100)"))))
+
+(deftest period-change-eligibility-test
+  (let [compare! (requiring-resolve 'metabase.notification.payload.impl.card/period-change)
+        now      (java.time.Instant/parse "2024-03-11T02:00:00Z")
+        date     {:base_type :type/Date}
+        money    {:base_type :type/Decimal :semantic_type :type/Currency}
+        day-1    "2024-03-08"
+        day-2    "2024-03-09"
+        data     {:cols [date money] :results_timezone "America/New_York"
+                  :rows [[day-2 110M] ["2024-03-10" 1M] [day-1 100M]]}
+        outcome  (fn [data condition bps]
+                   (let [alert  {:send_condition condition :change_bps bps}
+                         change (compare! {:result {:data data}} "UTC" alert now)]
+                     [(notification.payload/skip-reason
+                       {:payload_type :notification/card :payload {:notification_card alert :period_change change}})
+                      change]))]
+    (testing "inclusive threshold, unordered results and unfinished local day at DST"
+      (is (=? [nil {:previous_period day-1 :current_period day-2 :previous_value 100M :current_value 110M
+                    :threshold_bps 1000 :direction "up"}]
+              (outcome data :change_up 1000)))
+      (is (= :change-not-met (first (outcome data :change_up 1001))))
+      (is (= :change-not-met (first (outcome data :change_down 1000)))))
+    (testing "undated rows cannot displace or invalidate the two completed periods"
+      (is (= (outcome data :change_up 1000)
+             (outcome (update data :rows conj [nil 999]) :change_up 1000))))
+    (testing "negative baseline, exact decimals, columns in either order"
+      (is (=? [nil {:direction "down" :previous_value -100M :current_value -100.01M}]
+              (outcome (assoc data :cols [money date] :rows [[-100M day-1] [-100.01M day-2]]) :change_down 1))))
+    (testing "calendar months across leap February"
+      (is (nil? (first (outcome (assoc data :cols [(assoc date :unit :month) money]
+                                       :rows [["2024-01-01" 100] ["2024-02-01" 101] ["2024-03-01" 0]])
+                                :change_up 100)))))
+    (testing "ambiguous, stale, incomplete and unsuitable results suppress delivery"
+      (doseq [unusable [(assoc data :rows [])
+                        (assoc data :rows [[day-1 0] [day-2 10]])
+                        (assoc data :rows [[day-1 1] [day-2 nil]])
+                        (assoc data :rows [["2024-03-07" 1] [day-2 100]])
+                        (assoc data :rows [["2023-03-08" 1] ["2023-03-09" 100]])
+                        (update data :rows conj [day-2 150])
+                        (assoc data :rows_truncated 2)
+                        (assoc data :cols [date (assoc money :semantic_type :type/PK)])
+                        (assoc data :cols [date money money])]]
+        (is (= :periods-unavailable (first (outcome unusable :change_up 1))) (pr-str unusable))))))
+
+(deftest period-change-email-test
+  (let [today (java.time.LocalDate/now java.time.ZoneOffset/UTC)
+        query (format (str "SELECT CAST('%s' AS DATE) AS day_start, 80 AS amount "
+                           "UNION ALL SELECT CAST('%s' AS DATE), 100")
+                      (.minusDays today 1) (.minusDays today 2))]
+    (mt/with-temporary-setting-values [report-timezone "UTC"]
+      (notification.tu/with-notification-testing-setup!
+        (mt/with-temp [:model/Channel {http-id :id} {:type :channel/http
+                                                    :details {:url "https://example.org/alerts" :auth-method "none"}}]
+          (doseq [[condition expected-count] [[:change_down 1] [:change_up 0]]]
+            (notification.tu/with-card-notification
+              [notification {:card              {:dataset_query (mt/native-query {:query query})}
+                             :notification-card {:send_condition condition :change_bps 2000}
+                             :handlers          [@notification.tu/default-email-handler
+                                                 notification.tu/default-slack-handler
+                                                 {:channel_type :channel/http :channel_id http-id}]}]
+              (notification.tu/test-send-notification!
+               notification
+               {:channel/email
+                (fn [emails]
+                  (is (= expected-count (count emails)))
+                  (when (pos? expected-count)
+                    (is (= "Alert: Card notification test card has dropped" (:subject (first emails))))
+                    (is (= {"Dropped from 100 to 80" true}
+                           (goal-message (first emails) #"Dropped from 100 to 80")))))
+                :channel/slack
+                (fn [messages]
+                  (is (= expected-count (count messages)))
+                  (when (pos? expected-count)
+                    (is (str/includes? (get-in (second (:blocks (first messages))) [:text :text]) "Dropped from 100 to 80"))))
+                :channel/http
+                (fn [requests]
+                  (is (= expected-count (count requests)))
+                  (when (pos? expected-count)
+                    (is (=? {:previous_value 100 :current_value 80 :direction "down" :threshold_bps 2000}
+                            (get-in (first requests) [:body :data :period_change])))))}))))))))

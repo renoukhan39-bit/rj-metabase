@@ -1,0 +1,44 @@
+name: Smart Money Alerts
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/ci-money-alerts.yml"
+      - "frontend/src/metabase/notifications/**"
+      - "frontend/src/metabase-types/api/notification.ts"
+      - "resources/migrations/2026/20261210_notification_card_change_bps.yaml"
+      - "src/metabase/notification/**"
+      - "src/metabase/channel/**"
+      - "test/metabase/notification/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: true
+          persist-credentials: false
+      - name: Build the production application
+        run: docker build --target build -f Dockerfile.local -t rj-money-alerts .
+      - name: Test the notification editor and thresholds
+        run: |
+          docker run --rm rj-money-alerts bun run test-unit-agent --runInBand --runTestsByPath \
+            frontend/src/metabase/notifications/period-change.unit.spec.ts \
+            frontend/src/metabase/notifications/modals/CreateOrEditQuestionAlertModal/CreateOrEditQuestionAlertModal.unit.spec.tsx
+      - name: Test API persistence, evaluation and delivery
+        if: success() || failure()
+        run: >-
+          docker run --rm
+          -v "$PWD/test:/app/test:ro" -v "$PWD/test_config:/app/test_config:ro"
+          -v "$PWD/test_modules:/app/test_modules:ro" -v "$PWD/test_resources:/app/test_resources:ro"
+          rj-money-alerts ./bin/test-agent --oss :only
+          '[metabase.notification.api.notification-test/period-change-configuration-test
+          metabase.notification.payload.impl.card-test/period-change-eligibility-test
+          metabase.notification.payload.impl.card-test/period-change-email-test
+          metabase.notification.payload.impl.card-test/send-condition-dynamic-goal-test]'

@@ -1606,3 +1606,21 @@
                 (is (= [email] (:recipients message)))
                 (is (str/includes? (-> message :message first :content)
                                    (str "notification-handler-id=" handler-id)))))))))))
+
+(deftest period-change-configuration-test
+  (mt/with-model-cleanup [:model/Notification]
+    (mt/with-temp [:model/Card {card-id :id} {}]
+      (let [request {:payload_type "notification/card"
+                     :payload {:card_id card-id :send_condition "change_up" :change_bps 125}
+                     :handlers [{:channel_type "channel/email"
+                                 :recipients [{:type "notification-recipient/user"
+                                               :user_id (mt/user->id :crowberto)}]}]}
+            create! #(mt/user-http-request :crowberto :post %1 "notification" %2)
+            saved   (create! 200 request)
+            url     (str "notification/" (:id saved))]
+        (is (=? (:payload request) (:payload saved)))
+        (is (=? {:change_bps 126 :send_condition "change_up"}
+                (:payload (mt/user-http-request :crowberto :put 200 url (assoc-in saved [:payload :change_bps] 126)))))
+        (is (= 126 (get-in (mt/user-http-request :crowberto :get 200 url) [:payload :change_bps])))
+        (doseq [invalid [nil 0 -1 1.5 2147483648]]
+          (is (some? (create! 400 (assoc-in request [:payload :change_bps] invalid)))))))))

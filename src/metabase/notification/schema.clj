@@ -5,6 +5,10 @@
    [metabase.util.malli.registry :as mr]
    [metabase.util.malli.schema :as ms]))
 
+(mr/def ::change-bps
+  "Percentage threshold in hundredths of one percent."
+  [:int {:min 1 :max 2147483647}])
+
 (mr/def ::notification
   "A Notification as selected from the app DB: every column of `:notification`."
   [:merge
@@ -36,6 +40,7 @@
   [:map {:closed true}
    [:card_id        {:optional true} [:maybe ::lib.schema.id/card]]
    [:send_once      {:optional true} [:maybe :boolean]]
+   [:change_bps     {:optional true} [:maybe ::change-bps]]
    [:send_condition {:optional true} [:maybe [:or :keyword :string]]]
    [:created_at     {:optional true} [:maybe ms/TemporalInstant]]
    [:updated_at     {:optional true} [:maybe ms/TemporalInstant]]
@@ -127,6 +132,7 @@
   [:map {:closed true}
    [:card_id        ::lib.schema.id/card]
    [:send_once      {:optional true} [:maybe :boolean]]
+   [:change_bps     {:optional true} [:maybe ::change-bps]]
    [:send_condition {:optional true} [:maybe [:or :keyword :string]]]
    [:disable_links  {:optional true} [:maybe :boolean]]])
 

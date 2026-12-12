@@ -41,6 +41,9 @@
                 </td>
               </tr>
             </table>
+            {{#if payload.period_change.summary}}
+              <p>{{payload.period_change.summary}}</p>
+            {{/if}}
             {{{computed.content}}}
             {{#if computed.goal_value}}
               <p style="color: {{payload.style.color_text_medium}}; font-size: 12px; font-weight: 400">
