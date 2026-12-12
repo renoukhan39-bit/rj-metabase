@@ -1010,7 +1010,7 @@
                 (fn [messages]
                   (is (= expected-count (count messages)))
                   (when (pos? expected-count)
-                    (is (str/includes? (get-in (first messages) [:blocks 1 :text :text]) "Dropped from 100 to 80"))))
+                    (is (str/includes? (get-in (second (:blocks (first messages))) [:text :text]) "Dropped from 100 to 80"))))
                 :channel/http
                 (fn [requests]
                   (is (= expected-count (count requests)))
