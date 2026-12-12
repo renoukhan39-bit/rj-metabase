@@ -98,7 +98,8 @@ def check_result(result, expected):
 
 
 def check_model(model, expected):
-    check_result(mb(f"card/{model}/query", {"parameters": [], "ignore_cache": True}), expected)
+    # Metabase streams query results with HTTP 202. Check the final status and every returned row too.
+    check_result(mb(f"card/{model}/query", {"parameters": [], "ignore_cache": True}, expected=202), expected)
 
 
 def physical(table):
@@ -189,7 +190,7 @@ def check_files(items, restricted):
                                                   "size_x": 8, "size_y": 6}]}, method="PUT")["dashcards"][0]["id"]
     query = f"dashboard/{dash}/dashcard/{dc}/card/{model}/query"
     old = [("North", 12), ("South", 31)]
-    check_result(mb(query, {"parameters": []}), old)
+    check_result(mb(query, {"parameters": []}, expected=202), old)
     sql(f"""CREATE ROLE sync_reader;
             GRANT SELECT ON {table} TO sync_reader;
             CREATE INDEX sync_region_idx ON {table}(region);
@@ -213,7 +214,7 @@ def check_files(items, restricted):
         assert "422" in pending.result()["error"]
     assert identity(table) == before
     check_model(model, old)
-    check_result(mb(query, {"parameters": []}), old)
+    check_result(mb(query, {"parameters": []}, expected=202), old)
     assert {row["name"]: row for row in start_worker(restart=True)} == items
     print("Old snapshot readable during COPY and after rollback, dashboard and worker restart passed")
     for ext in ("csv", "xls", "xlsx"):
@@ -222,7 +223,7 @@ def check_files(items, restricted):
                      UPDATED if ext == "csv" else workbook(ext))
         assert reply == {"table": item["id"], "model": item["model"], "rows": 1 if ext == "csv" else 2}
         check_model(item["model"], [("East", 75)] if ext == "csv" else old)
-    check_result(mb(query, {"parameters": []}), [("East", 75)])
+    check_result(mb(query, {"parameters": []}, expected=202), [("East", 75)])
     assert identity(table) == before and sql(f"SET ROLE sync_reader; SELECT sum(amount) FROM {table}") == "75"
     print("All formats retried on stable table/model IDs, dashboard, indexes and grants verified")
 
@@ -310,6 +311,14 @@ if __name__ == "__main__":
         sync("list", session="expired", expected=403)
         assert not sync("list")["items"]
         print("Signed-in administrator accepted, non-admin and expired sessions refused")
-        compare_native_refresh()
-        check_files(drops(), restricted_key)
-        check_sheets()
+        # Report independent failures together, even if one source type fails its assertions.
+        failures = []
+        for name, scenario in [("control", compare_native_refresh), ("sheets", check_sheets),
+                               ("files", lambda: check_files(drops(), restricted_key))]:
+            try:
+                scenario()
+            except Exception as error:
+                error.add_note(name)
+                failures.append(error)
+        if failures:
+            raise ExceptionGroup("Sync integration failed", failures)
