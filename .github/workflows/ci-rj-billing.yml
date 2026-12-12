@@ -31,10 +31,20 @@ jobs:
           node-version: "22"
       - name: Run billing tests
         run: node --test services/rj-billing/server.test.js
+      - name: Test multi-workspace billing isolation and routes
+        run: python3 -B -m unittest discover -s services/rj-billing -v
       - name: Build both images and verify actual dashboard writes and rollback
         run: |
           export RJ_BILLING_KEY="$(openssl rand -hex 32)"
           echo "::add-mask::$RJ_BILLING_KEY"
-          docker compose -f docker-compose.local.yml -f docker-compose.billing.yml up -d --build
+          docker compose -p billing-test -f docker-compose.local.yml -f docker-compose.billing.yml up -d --build
+          export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$POSTGRES_PASSWORD"
+          docker run -d --name warehouse --network billing-test_default -e POSTGRES_PASSWORD -e POSTGRES_DB=customer postgres:16-alpine
+          for attempt in {1..45}; do
+            if docker exec warehouse pg_isready -h 127.0.0.1 -U postgres; then break; fi
+            sleep 2
+          done
+          docker exec warehouse pg_isready -h 127.0.0.1 -U postgres
           curl --fail --retry 100 --retry-delay 3 --retry-all-errors --max-time 10 --retry-max-time 360 -sS http://127.0.0.1:8080/api/health
           python3 services/rj-billing/live.py

@@ -44,3 +44,16 @@ request(app + "/dashboard/" + str(ids[0]), {"archived": True}, headers, method="
 request(app + "/dashboard", {"name": "Replacement"}, headers)
 request(billing + "/consume", {"action": "ai_query", "amount": 20}, auth)
 request(billing + "/consume", {"action": "ai_query"}, auth, expected=402)
+
+# Exercise the application API and its transactions for the remaining capacity metrics.
+for i in range(3):
+    request(app + "/user", {"first_name": "Test", "last_name": str(i),
+                            "email": f"user{i}@example.org", "password": secrets.token_hex(20) + "A1!"},
+            headers, expected=402 if i == 2 else None)
+for name in ("customer", "postgres"):
+    request(app + "/database", {"name": name, "engine": "postgres",
+            "details": {"host": "warehouse", "port": 5432, "dbname": name, "user": "postgres",
+                        "password": os.environ["POSTGRES_PASSWORD"]}},
+            headers, expected=402 if name == "postgres" else None)
+usage = request(billing, headers=auth)["workspace"]["usage"]
+assert usage == {"users": 3, "databases": 1, "dashboards": 5, "aiQueriesThisMonth": 20}, usage
