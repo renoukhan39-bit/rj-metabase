@@ -1,16 +1,46 @@
 # Business app connections
 
-Deploy Data sync using the instructions in README.md. Enable Metabase uploads and restrict the destination collection. Add only the providers you need to the private file named by SYNC_ENV. Recreate the worker when credentials change. Each workspace supports one account per provider. Credentials stay on the server. Website users must be signed-in Metabase administrators.
+Use the [Data sync deployment instructions](README.md) with the Metabase build that includes the atomic upload endpoint from PR #20. Configure PostgreSQL uploads and a restricted destination collection. Use one worker, private credentials file and SQLite volume per workspace. Only signed-in Metabase administrators can connect or refresh. Anyone with read access to the resulting collection can see its data.
 
-| Provider | Variables | Snapshot and access |
+## Configure one or more sources
+
+Add only the providers you need to the private file referenced by SYNC_ENV. Keep it outside the checkout and restrict its permissions. Never paste provider secrets into the browser or commit them. Recreate the worker when credentials change.
+
+| Provider | Secrets and identifiers | Access and setup |
 | --- | --- | --- |
-| Stripe | STRIPE_READ_KEY | Restricted Charges read key. Charge ID, status, currency, gross and refunded amounts in minor units. Use a live key only for live data. |
-| Shopify | SHOPIFY_STORE, SHOPIFY_VERSION, SHOPIFY_READ_TOKEN | Store slug without the domain, supported quarterly Admin API version and access token with read_orders. Returns order ID, creation time, payment status and current value in shop currency. |
-| Meta Ads | META_VERSION, META_ACCOUNT_ID, META_ADS_TOKEN | Supported Graph API version with v prefix, numeric account ID without act_ and token with ads_read for that account. Returns daily campaign impressions, clicks, spend and currency. |
-| Google Analytics 4 | GA4_PROPERTY_ID, GA4_CLIENT_ID, GA4_CLIENT_SECRET, GA4_REFRESH_TOKEN | Numeric GA4 property ID and offline OAuth grant for analytics.readonly. Enable the Analytics Data API. Returns daily sessions, active users and screen/page views. |
+| [Stripe](https://docs.stripe.com/api/charges/list) | STRIPE_READ_KEY | Create a restricted server key with read access to Charges on the intended account. Start in test mode. |
+| [Shopify](https://shopify.dev/docs/api/admin-graphql/latest/queries/orders) | SHOPIFY_STORE, SHOPIFY_VERSION, SHOPIFY_READ_TOKEN | Install the store app with read_orders. Use the store slug alone, a supported quarterly Admin GraphQL version such as 2026-10 and a server access token. Check the version before each retirement. |
+| [Meta Ads](https://developers.facebook.com/docs/marketing-api/insights/) | META_VERSION, META_ACCOUNT_ID, META_ADS_TOKEN | Grant ads_read and access to the intended ad account. Use a supported Graph API version with the v prefix, a numeric account ID without act_ and a server token. |
+| [Google Analytics 4](https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/properties/runReport) | GA4_PROPERTY_ID, GA4_CLIENT_ID, GA4_CLIENT_SECRET, GA4_REFRESH_TOKEN | Enable the Analytics Data API. Give the Google identity read access to the property. Authorize an offline OAuth grant for https://www.googleapis.com/auth/analytics.readonly and use the numeric property ID. |
 
-Go to /data-sync and select Connect under the provider. This immediately creates a Metabase model from the last 30 days. Stripe and Shopify use complete UTC days. Meta uses the ad account's last_30d preset. GA4 uses the property time zone through yesterday. Subsequent refreshes replace this rolling snapshot in the same table. Refresh manually or choose hourly, daily or manual in Imported tables. Select manual before revoking credentials. Changing the configured account replaces its table with that account's data on the next refresh. Keep different customers on separate instances.
+The operator manages consent, token renewal and provider access. Each provider has one configured account per workspace. Replacing the credentials with another account's credentials can replace the existing table with that account's data. Keep customer accounts separate. Pause refreshes before changing credentials or revoking access.
 
-No payment methods, buyer names or contact fields are selected for import. Provider setup, consent and token renewal are operator responsibilities. If tokens expire or access changes, update the private environment file and recreate the worker. Failed pages and empty results leave previously imported rows in place. If an account is too large for the configured import limits, the worker refuses the snapshot. Use the provider console to check permissions or rate limits.
+## Connect and refresh
 
-Run `python -B -m unittest discover -s services/data-sync` with the dependencies from requirements.txt. The tests exercise all four pagination paths with provider fixtures. Validate the data and permissions with a non-production account before enabling production refreshes.
+After deploying both images, open /data-sync and choose **Connect** for a configured provider. One click reads the pages, validates the snapshot and creates one uploaded table and model. A successful import starts a daily schedule. The same button changes to **Refresh** and reuses the table and model. In Imported tables, choose hourly, daily or manual. Manual pauses the scheduler. After a scheduled failure the worker retries in 15 minutes.
+
+| Model | Rolling window and fields |
+| --- | --- |
+| Stripe charges | Previous 30 complete UTC days. Charge ID, UTC creation time, status, currency, gross and refunded amounts in minor units. |
+| Shopify orders | Previous 30 complete UTC days. Order ID, UTC creation time, payment status when available, shop currency and current total in major units. |
+| Meta Ads campaigns | Ad account last_30d preset, one row per day and campaign. Date, campaign ID and name, account currency, impressions, clicks and spend. |
+| GA4 daily traffic | Property-local 30daysAgo through yesterday. Date, sessions, active users and screen/page views. Days without a reported row are absent. |
+
+No payment methods, buyer names or contact fields are imported. Compare amounts within each currency. The worker reads the site's number formatting before encoding decimal amounts. Counts and minor units stay numeric even if the original values are all zero or one. If an older import inferred a Boolean instead, preserve the existing model, pause its schedule and have the administrator correct the destination schema or provision a fresh import before retrying.
+
+## Failures and verification
+
+The worker collects the full CSV before writing. Provider errors, missing fields, duplicate records, invalid pagination, empty snapshots and the limits in README.md stop a refresh. A changed Shopify API version, a sampled GA4 report or an inconsistent GA4 total also stops it. A GA4 report can still reflect provider privacy thresholds. Check the source's reporting settings before using the counts. If the provider changes records during retrieval, the APIs do not guarantee a point-in-time view across pages.
+
+Refreshes require POST /api/table/:id/replace-csv-atomic. An unsupported driver, missing endpoint or failed PostgreSQL write leaves the previous data in place. If the service loses a response after the database commits, query the model and retry the same import. Follow the recovery instructions in README.md before retrying an uncertain first creation.
+
+Run the following from the repository root using Python 3.12 and Google Chrome.
+
+```sh
+python -m pip install -r services/data-sync/requirements.txt playwright==1.55.0
+python -B -m unittest discover -s services/data-sync -v
+node --check services/data-sync/app.js
+python -B services/data-sync/browser.py
+```
+
+The Business connectors workflow uses the combined branch with #20. It tests the actual browser, worker, Metabase sessions, model queries and PostgreSQL transactions. Only the four external providers and Google token exchange use synthetic responses. Before rollout, use approved test accounts to compare IDs, dates, amounts and totals with the provider dashboards. Refresh after an edit, revoke access, verify unchanged data, renew access and confirm recovery.

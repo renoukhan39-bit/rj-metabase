@@ -10,15 +10,19 @@ async function api(path, body = {}) {
   if (!response.ok) throw new Error(result.error);
   return result;
 }
-async function run(action) {
-  document.querySelectorAll('button').forEach(button => { button.disabled = true; });
+async function run(action, onFailure) {
+  const controls = document.querySelectorAll('button:enabled, #imports select:enabled');
+  controls.forEach(control => { control.disabled = true; });
   notice.textContent = 'Working…';
   try {
     const result = await action();
     notice.textContent = result.rows ? 'Imported ' + result.rows + ' rows.' : 'Schedule saved.';
-    await list();
-  } catch (error) { notice.textContent = error.message; }
-  finally { document.querySelectorAll('button').forEach(button => { button.disabled = false; }); }
+    try { await list(); }
+    catch { notice.textContent += ' Reload this page to see the updated imports.'; }
+  } catch (error) {
+    if (onFailure) onFailure();
+    notice.textContent = error.message;
+  } finally { controls.forEach(control => { control.disabled = false; }); }
 }
 function element(tag, text) {
   const node = document.createElement(tag);
@@ -38,7 +42,7 @@ async function list() {
       connect.onclick = () => run(() => api('connect', { kind: provider.kind }));
       box.append(connect);
     } else {
-      box.append(element('p', 'Set credentials in the workspace sync configuration.'));
+      box.append(element('p', 'Check credentials and account settings in the workspace sync configuration.'));
     }
     apps.append(box);
   }
@@ -52,13 +56,20 @@ async function list() {
     if (item.error) row.append(element('p', item.error));
     if (item.kind === 'file') destination.add(new Option('Replace ' + item.name + ' (#' + item.id + ')', item.id));
     else {
-      const refresh = element('button', 'Refresh now');
-      refresh.onclick = () => run(() => api('refresh', { id: item.id }));
+      const provider = connectors.find(entry => entry.kind === item.kind);
+      if (!provider) {
+        const refresh = element('button', 'Refresh now');
+        refresh.onclick = () => run(() => api('refresh', { id: item.id }));
+        row.append(refresh);
+      }
       const schedule = sheets.elements.interval.cloneNode(true);
       schedule.setAttribute('aria-label', 'Refresh schedule for ' + item.name);
       schedule.value = String(item.interval);
-      schedule.onchange = () => run(() => api('schedule', { id: item.id, interval: Number(schedule.value) }));
-      row.append(refresh, schedule);
+      schedule.onchange = () => run(
+        () => api('schedule', { id: item.id, interval: Number(schedule.value) }),
+        () => { schedule.value = String(item.interval); },
+      );
+      row.append(schedule);
     }
     imports.append(row);
   }
