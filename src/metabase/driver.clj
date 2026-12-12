@@ -2076,6 +2076,18 @@
   dispatch-on-initialized-driver
   :hierarchy #'hierarchy)
 
+(defmulti replace-rows-atomically!
+  "Replace all rows of an existing upload in one transaction. Arguments match [[insert-into!]].
+  Writers must serialize and readers must never see an intermediate result. Refuse unsupported drivers
+  before touching the table. Callers handle validation, schema checks and metadata synchronization."
+  {:added "0.66.0", :arglists '([driver db-id table-name column-names values])}
+  dispatch-on-initialized-driver
+  :hierarchy #'hierarchy)
+
+(defmethod replace-rows-atomically! :default
+  [_driver _db-id _table-name _column-names _values]
+  (throw (ex-info (tru "This driver does not support atomic upload replacement.") {:status-code 422})))
+
 (defmulti insert-col->val
   "Parse a value for insertion based on driver, data source type and column definition.
 

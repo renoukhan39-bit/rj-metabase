@@ -1,0 +1,15 @@
+services:
+  data-sync:
+    build: ./services/data-sync
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8093:8093"
+    env_file: ${SYNC_ENV:?Set the path to your private data sync credentials file}
+    environment:
+      MB_URL: http://rj-metabase:8080
+      SYNC_ORIGIN: ${SYNC_ORIGIN:-http://127.0.0.1:8093}
+    volumes:
+      - sync-data:/data
+    mem_limit: 768m
+volumes:
+  sync-data:

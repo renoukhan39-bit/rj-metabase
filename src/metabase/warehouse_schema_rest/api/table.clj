@@ -469,6 +469,20 @@
                 :file     (:tempfile file)
                 :action   :metabase.upload/replace}))
 
+(api.macros/defendpoint :post "/:id/replace-csv-atomic" :- ::api/generic-204-no-content
+  "Replace the rows of an uploaded table in one warehouse transaction. Requires the same permissions
+  and multipart limits as replace-csv. Reject empty data, schema changes and unsupported drivers."
+  {:multipart {:max-file-size  upload/max-upload-size-bytes
+               :max-file-count upload/max-upload-part-count}}
+  [{:keys [id]} :- [:map {:closed true}
+                    [:id ms/PositiveInt]]
+   _query-params
+   {:keys [file]} :- CsvUploadParts]
+  (update-csv! {:table-id id
+                :filename (:filename file)
+                :file     (:tempfile file)
+                :action   :metabase.upload/replace-atomic}))
+
 (defn- sync-schema-async!
   [table user-id]
   (events/publish-event! :event/table-manual-sync {:object table :user-id user-id})
