@@ -1,12 +1,15 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Ask AI · RJ Metabase</title><link rel="stylesheet" href="/ask-ai/style.css"></head>
-<body><main><header><strong>RJ Metabase</strong><span id="credits"></span></header>
+<body><main><header><strong>RJ Metabase</strong>
+<div class="balance"><span id="credits" aria-live="polite">Checking credits…</span>
+<button type="button" id="refresh" disabled>Refresh credits</button></div></header>
+<p id="credit-help" hidden></p>
 <h1>Ask your data</h1>
 <label>Saved question<select disabled></select></label>
-<p>Each message sends your prompt, recent conversation and up to 50 rows to OpenAI. It uses one shared monthly credit. Check important answers against the original data.</p>
+<p>Each message sends your prompt, recent conversation and up to 50 rows to OpenAI. A submitted prompt uses one shared monthly credit even if the model cannot answer. Check important answers against the original data.</p>
 <section role="log" aria-label="Conversation"></section>
 <form><label for="prompt">Your question</label>
 <textarea id="prompt" required maxlength="1500" placeholder="Which month had the highest revenue?"></textarea>
 <footer><button type="reset">Clear chat</button><button type="submit" disabled>Ask AI</button></footer></form>
-<p role="status"></p></main><script src="/ask-ai/chat.js"></script></body></html>
+<p role="status">Loading saved questions…</p></main><script src="/ask-ai/chat.js"></script></body></html>
