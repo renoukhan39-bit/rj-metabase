@@ -2,74 +2,59 @@
 
 const crypto = require('node:crypto');
 
-function safeEqualHex(a, b) {
-  if (typeof a !== 'string' || typeof b !== 'string') return false;
-  const bufA = Buffer.from(a, 'utf8');
-  const bufB = Buffer.from(b, 'utf8');
-  if (bufA.length !== bufB.length) return false;
-  return crypto.timingSafeEqual(bufA, bufB);
+function equal(a, b) {
+  const left = Buffer.from(a);
+  const right = Buffer.from(b);
+  return left.length === right.length && crypto.timingSafeEqual(left, right);
+}
+const hmac = (body, secret) => crypto.createHmac('sha256', secret).update(body).digest('hex');
+
+function verifyStripeSignature(raw, header, secret) {
+  if (!secret || !header) return false;
+  const parts = header.split(',').map(part => part.trim());
+  const ts = parts.find(part => part.startsWith('t='))?.slice(2);
+  if (!/^\d+$/.test(ts) || Math.abs(Date.now() / 1000 - Number(ts)) > 300) return false;
+  const expected = hmac(Buffer.concat([Buffer.from(ts + '.'), raw]), secret);
+  return parts.some(part => part.startsWith('v1=') && equal(expected, part.slice(3)));
 }
 
-function verifyStripeSignature(rawBody, signatureHeader, secret) {
-  if (!secret || !signatureHeader) return false;
-  const parts = Object.fromEntries(
-    signatureHeader.split(',').map((kv) => {
-      const idx = kv.indexOf('=');
-      return idx === -1 ? [kv.trim(), ''] : [kv.slice(0, idx).trim(), kv.slice(idx + 1).trim()];
-    })
-  );
-  if (!parts.t || !parts.v1) return false;
-  const expected = crypto.createHmac('sha256', secret).update(`${parts.t}.${rawBody}`).digest('hex');
-  return safeEqualHex(expected, parts.v1);
+function verifyRazorpaySignature(raw, header, secret) {
+  return Boolean(secret && header && equal(hmac(raw, secret), header.trim()));
 }
 
-function verifyRazorpaySignature(rawBody, signatureHeader, secret) {
-  if (!secret || !signatureHeader) return false;
-  const expected = crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
-  return safeEqualHex(expected, signatureHeader.trim());
+function handleEvent(store, provider, event, headerId, config) {
+  const stripe = provider === 'stripe';
+  const id = stripe ? event.id : headerId;
+  const created = stripe ? event.created : event.created_at;
+  const type = stripe ? event.type : event.event;
+  if (typeof id !== 'string' || !id || !Number.isSafeInteger(created) || created <= 0)
+    throw Object.assign(new Error('Missing webhook identity or timestamp'), { status: 400 });
+  const key = provider + ':' + id;
+  if (Object.hasOwn(store.state.processedEvents, key)) return 'duplicate';
+  const recognized = stripe
+    ? /^customer\.subscription\.(created|updated|deleted|paused|resumed)$/
+    : /^subscription\.(activated|charged|updated|resumed|pending|paused|halted|cancelled|completed|expired)$/;
+  if (!recognized.test(type)) return 'ignored';
+  const sub = stripe ? event.data?.object : event.payload?.subscription?.entity;
+  const meta = stripe ? sub?.metadata : sub?.notes;
+  const ws = store.getWorkspace(meta?.workspaceId);
+  if (!ws || !sub.id || !ws.checkout || ws.checkout.provider !== provider ||
+      !meta.checkoutId || meta.checkoutId !== ws.checkout.id ||
+      (ws.externalSubscriptionId && ws.externalSubscriptionId !== sub.id)) return 'unrelated';
+  if (created < (ws.lastEvent || 0)) return 'stale';
+  const stopped = stripe ? type.endsWith('.deleted') || ['canceled', 'incomplete_expired'].includes(sub.status)
+    : /\.(cancelled|completed|expired)$/.test(type);
+  const active = !stopped && (stripe ? ['active', 'trialing'].includes(sub.status) : sub.status === 'active');
+  const product = stripe ? sub.items?.data?.[0]?.price?.id : sub.plan_id;
+  const plan = ['pro', 'business'].find(p => product && config[provider].prices[p] === product);
+  if (active && !plan) throw Object.assign(new Error('Unrecognized provider price'), { status: 422 });
+  // A terminal event also revokes the checkout nonce. Delayed activation cannot resurrect it.
+  store.commit({
+    ...ws, planId: active ? plan : 'free', status: 'active', lastEvent: created,
+    billingProvider: stopped ? null : provider, externalSubscriptionId: stopped ? null : sub.id,
+    checkout: stopped ? null : ws.checkout, subscriptionStatus: stopped ? 'ended' : sub.status,
+  }, key);
+  return 'processed';
 }
 
-function handleStripeEvent(event, store) {
-  if (!event || !event.type) throw new Error('Invalid Stripe event payload');
-  if (event.id && store.hasProcessedEvent(`stripe:${event.id}`)) return { status: 'ignored_duplicate', eventId: event.id };
-  const obj = event.data?.object || {};
-  const workspaceId = obj.metadata?.workspaceId || obj.client_reference_id;
-  const planId = obj.metadata?.planId;
-  const subscriptionId = obj.subscription || obj.id || null;
-  if (!workspaceId) return { status: 'ignored_no_workspace', eventType: event.type };
-  let updated = null;
-  if (event.type === 'checkout.session.completed' || event.type === 'customer.subscription.updated') {
-    const nextStatus = obj.status === 'past_due' || obj.status === 'unpaid' ? 'past_due' : 'active';
-    updated = store.updateSubscription(workspaceId, { planId: planId || 'pro', status: nextStatus, billingProvider: 'stripe', externalSubscriptionId: subscriptionId });
-  } else if (event.type === 'customer.subscription.deleted') {
-    updated = store.updateSubscription(workspaceId, { planId: 'free', status: 'active', billingProvider: 'stripe', externalSubscriptionId: null });
-  } else {
-    return { status: 'ignored_event_type', eventType: event.type };
-  }
-  if (event.id) store.markEventProcessed(`stripe:${event.id}`);
-  return { status: 'processed', workspace: updated };
-}
-
-function handleRazorpayEvent(event, store) {
-  if (!event || !event.event) throw new Error('Invalid Razorpay event payload');
-  const eventId = event.payload?.subscription?.entity?.id
-    ? `${event.event}:${event.payload.subscription.entity.id}:${event.created_at || ''}`
-    : null;
-  if (eventId && store.hasProcessedEvent(`razorpay:${eventId}`)) return { status: 'ignored_duplicate', eventId };
-  const sub = event.payload?.subscription?.entity || {};
-  const workspaceId = sub.notes?.workspaceId;
-  const planId = sub.notes?.planId;
-  if (!workspaceId) return { status: 'ignored_no_workspace', eventType: event.event };
-  let updated = null;
-  if (event.event === 'subscription.activated' || event.event === 'subscription.charged') {
-    updated = store.updateSubscription(workspaceId, { planId: planId || 'pro', status: 'active', billingProvider: 'razorpay', externalSubscriptionId: sub.id || null });
-  } else if (event.event === 'subscription.cancelled' || event.event === 'subscription.halted') {
-    updated = store.updateSubscription(workspaceId, { planId: 'free', status: 'active', billingProvider: 'razorpay', externalSubscriptionId: null });
-  } else {
-    return { status: 'ignored_event_type', eventType: event.event };
-  }
-  if (eventId) store.markEventProcessed(`razorpay:${eventId}`);
-  return { status: 'processed', workspace: updated };
-}
-
-module.exports = { verifyStripeSignature, verifyRazorpaySignature, handleStripeEvent, handleRazorpayEvent };
+module.exports = { equal, verifyStripeSignature, verifyRazorpaySignature, handleEvent };

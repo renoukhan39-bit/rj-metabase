@@ -3,83 +3,77 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { getPlan, METRIC_TO_LIMIT_KEY } = require('./plans');
+const { checkQuota, ACTION_TO_CHECK } = require('./plans');
+
+const metrics = { users: 'add_user', databases: 'add_database', dashboards: 'create_dashboard' };
+const month = () => new Date().toISOString().slice(0, 7);
+const invalid = message => Object.assign(new Error(message), { status: 400 });
 
 class WorkspaceStore {
   constructor(filePath) {
     this.filePath = filePath;
-    this.state = { workspaces: {}, processedEvents: {} };
-    this._load();
+    this.state = filePath && fs.existsSync(filePath)
+      ? JSON.parse(fs.readFileSync(filePath, 'utf8'))
+      : { workspaces: {}, processedEvents: {} };
   }
-  _load() {
-    if (!this.filePath || !fs.existsSync(this.filePath)) return;
-    const raw = fs.readFileSync(this.filePath, 'utf8');
-    if (raw.trim()) {
-      const parsed = JSON.parse(raw);
-      this.state = { workspaces: parsed.workspaces || {}, processedEvents: parsed.processedEvents || {} };
+
+  // One writer per volume. Publish a subscription change and its deduplication key together.
+  save(next) {
+    if (this.filePath) {
+      fs.mkdirSync(path.dirname(this.filePath), { recursive: true });
+      const tmp = this.filePath + '.' + crypto.randomUUID() + '.tmp';
+      fs.writeFileSync(tmp, JSON.stringify(next), { mode: 0o600, flush: true });
+      fs.renameSync(tmp, this.filePath);
     }
+    this.state = next;
   }
-  _save() {
-    if (!this.filePath) return;
-    fs.mkdirSync(path.dirname(this.filePath), { recursive: true });
-    const tmpPath = `${this.filePath}.${process.pid}.${Date.now()}.tmp`;
-    fs.writeFileSync(tmpPath, JSON.stringify(this.state, null, 2), 'utf8');
-    fs.renameSync(tmpPath, this.filePath);
-  }
-  createWorkspace({ name, ownerEmail, planId = 'free' }) {
-    if (!name || typeof name !== 'string' || !name.trim()) throw new Error('Workspace name is required');
-    if (!ownerEmail || typeof ownerEmail !== 'string' || !ownerEmail.includes('@')) throw new Error('Valid ownerEmail is required');
-    if (!getPlan(planId)) throw new Error(`Invalid planId: ${planId}`);
-    const id = `ws_${crypto.randomBytes(6).toString('hex')}`;
-    const now = new Date().toISOString();
-    const workspace = {
-      id,
-      name: name.trim(),
-      ownerEmail: ownerEmail.trim().toLowerCase(),
-      planId,
-      status: 'active',
-      billingProvider: null,
-      externalSubscriptionId: null,
-      usage: { users: 1, databases: 0, dashboards: 0, aiQueriesThisMonth: 0 },
-      createdAt: now,
-      updatedAt: now,
-    };
-    this.state.workspaces[id] = workspace;
-    this._save();
-    return workspace;
-  }
-  getWorkspace(id) { return this.state.workspaces[id] || null; }
-  listWorkspaces() { return Object.values(this.state.workspaces); }
-  recordUsage(id, metric, delta = 1) {
-    const ws = this.getWorkspace(id);
-    if (!ws) throw new Error(`Workspace not found: ${id}`);
-    if (!METRIC_TO_LIMIT_KEY[metric]) throw new Error(`Unsupported usage metric: ${metric}`);
-    const numDelta = Number(delta);
-    if (!Number.isFinite(numDelta)) throw new Error('Usage delta must be a finite number');
-    ws.usage[metric] = Math.max(0, (ws.usage[metric] || 0) + numDelta);
-    ws.updatedAt = new Date().toISOString();
-    this._save();
+
+  commit(ws, eventKey) {
+    const next = { ...this.state, workspaces: { ...this.state.workspaces, [ws.id]: ws } };
+    if (eventKey) next.processedEvents = { ...next.processedEvents, [eventKey]: true };
+    this.save(next);
     return ws;
   }
-  updateSubscription(id, { planId, status, billingProvider, externalSubscriptionId }) {
-    const ws = this.getWorkspace(id);
-    if (!ws) throw new Error(`Workspace not found: ${id}`);
-    if (planId !== undefined) {
-      if (!getPlan(planId)) throw new Error(`Invalid planId: ${planId}`);
-      ws.planId = planId;
-    }
-    if (status !== undefined) ws.status = status;
-    if (billingProvider !== undefined) ws.billingProvider = billingProvider;
-    if (externalSubscriptionId !== undefined) ws.externalSubscriptionId = externalSubscriptionId;
-    ws.updatedAt = new Date().toISOString();
-    this._save();
-    return ws;
+
+  createWorkspace({ id = 'ws_' + crypto.randomUUID(), name, ownerEmail, planId = 'free' }) {
+    if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,63}$/i.test(id) || id in this.state.workspaces ||
+        typeof name !== 'string' || !name.trim() || typeof ownerEmail !== 'string' || !ownerEmail.includes('@') ||
+        planId !== 'free') throw invalid('Invalid workspace or initial plan');
+    return this.commit({
+      id, name: name.trim(), ownerEmail: ownerEmail.trim(), planId, status: 'active',
+      usage: { users: 0, databases: 0, dashboards: 0, aiQueriesThisMonth: 0 }, period: month(),
+    });
   }
-  hasProcessedEvent(eventId) { return Boolean(eventId && this.state.processedEvents[eventId]); }
-  markEventProcessed(eventId) {
-    if (!eventId) return;
-    this.state.processedEvents[eventId] = new Date().toISOString();
-    this._save();
+
+  getWorkspace(id) {
+    if (!Object.hasOwn(this.state.workspaces, id)) return null;
+    const ws = this.state.workspaces[id];
+    if (ws.period === month()) return ws;
+    return this.commit({ ...ws, period: month(), usage: { ...ws.usage, aiQueriesThisMonth: 0 } });
+  }
+
+  // Synchronous read/check/commit, with no await between the check and the debit.
+  apply(id, operation, { action, metric, amount = 1, before, after }) {
+    const ws = this.getWorkspace(id);
+    if (!ws) throw Object.assign(new Error('Workspace not found'), { status: 404 });
+    if (operation === 'observe') {
+      if (!Object.hasOwn(metrics, metric) || ![before, after].every(n => Number.isSafeInteger(n) && n >= 0))
+        throw invalid('Invalid observed usage');
+      const result = checkQuota({ ...ws, usage: { ...ws.usage, [metric]: before } }, metrics[metric], Math.max(0, after - before));
+      if (after <= before) result.allowed = true; // A downgrade must never prevent deletion.
+      this.commit({ ...ws, usage: { ...ws.usage, [metric]: result.allowed ? after : before } });
+      return { allowed: result.allowed };
+    }
+    if (!Object.hasOwn(ACTION_TO_CHECK, action) || !Number.isSafeInteger(amount) || amount < 1)
+      throw invalid('Invalid quota request');
+    const result = checkQuota(ws, action, amount);
+    if (operation === 'consume') {
+      if (action !== 'ai_query') throw invalid('Resource counters come from the application database');
+      if (result.allowed) {
+        this.commit({ ...ws, usage: { ...ws.usage, aiQueriesThisMonth: ws.usage.aiQueriesThisMonth + amount } });
+      }
+    }
+    return result;
   }
 }
 

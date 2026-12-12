@@ -1,0 +1,41 @@
+"""Disposable production-image test. Refuses to run on a provisioned instance."""
+import json
+import os
+import secrets
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+app = "http://127.0.0.1:8080/api"
+billing = "http://127.0.0.1:8091/api/workspaces/smoke"
+auth = {"Authorization": "Bearer " + os.environ["RJ_BILLING_KEY"]}
+
+
+def request(url, data=None, headers=None, method=None, expected=None):
+    req = Request(url, data=json.dumps(data).encode() if data is not None else None,
+                  headers={"Content-Type": "application/json", **(headers or {})}, method=method)
+    try:
+        with urlopen(req, timeout=90) as response:
+            assert expected is None, "Expected a quota refusal"
+            body = response.read()
+            return json.loads(body) if body else None
+    except HTTPError as err:
+        if expected != err.code:
+            raise
+        return None
+
+
+token = request(app + "/session/properties")["setup-token"]
+assert token
+session = request(app + "/setup", {"token": token, "prefs": {"site_name": "Billing test"},
+                                   "user": {"email": "billing@example.org", "first_name": "Test",
+                                            "last_name": "Admin", "password": secrets.token_hex(20) + "A1!"}})
+headers = {"X-Metabase-Session": session["id"]}
+ids = []
+for i in range(5):
+    ids.append(request(app + "/dashboard", {"name": f"Test {i}"}, headers)["id"])
+request(app + "/dashboard", {"name": "Should roll back"}, headers, expected=402)
+assert request(billing, headers=auth)["workspace"]["usage"]["dashboards"] == 5
+request(app + "/dashboard/" + str(ids[0]), {"archived": True}, headers, method="PUT")
+request(app + "/dashboard", {"name": "Replacement"}, headers)
+request(billing + "/consume", {"action": "ai_query", "amount": 20}, auth)
+request(billing + "/consume", {"action": "ai_query"}, auth, expected=402)

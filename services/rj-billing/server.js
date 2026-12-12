@@ -1,27 +1,23 @@
 'use strict';
 
 const http = require('node:http');
+const fs = require('node:fs');
 const path = require('node:path');
-const { listPlans, getPlan, checkQuota } = require('./plans');
+const { listPlans, getPlan } = require('./plans');
 const { WorkspaceStore } = require('./store');
-const { verifyStripeSignature, verifyRazorpaySignature, handleStripeEvent, handleRazorpayEvent } = require('./webhooks');
+const { equal, verifyStripeSignature, verifyRazorpaySignature, handleEvent } = require('./webhooks');
+const { configuration, checkout, isAdmin } = require('./checkout');
+const script = fs.readFileSync(path.join(__dirname, 'pricing.js'));
 
-function readBody(req) {
-  return new Promise((resolve, reject) => {
-    const chunks = [];
-    let size = 0;
-    req.on('data', (chunk) => {
-      size += chunk.length;
-      if (size > 1024 * 1024) {
-        reject(new Error('Payload too large'));
-        req.destroy();
-        return;
-      }
-      chunks.push(chunk);
-    });
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
-    req.on('error', reject);
-  });
+async function readBody(req) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > 1024 * 1024) throw Object.assign(new Error('Payload too large'), { status: 413 });
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
 }
 
 function sendJson(res, statusCode, payload) {
@@ -37,75 +33,79 @@ function renderPricingHtml() {
       const dbs = p.limits.maxDatabases === -1 ? 'Unlimited databases' : `Up to ${p.limits.maxDatabases} databases`;
       const dashes = p.limits.maxDashboards === -1 ? 'Unlimited dashboards' : `Up to ${p.limits.maxDashboards} dashboards`;
       const ai = `${p.limits.maxAiQueriesPerMonth} AI queries/month`;
-      return `<div class="card"><h2>${p.name}</h2><p class="price">$${p.priceUsdMonthly}/mo <span>(₹${p.priceInrMonthly}/mo)</span></p><ul><li>${users}</li><li>${dbs}</li><li>${dashes}</li><li>${ai}</li><li>White-label branding: ${p.features.whiteLabel ? 'Yes' : 'No'}</li><li>Embeddable portals: ${p.features.embedPortal ? 'Yes' : 'No'}</li></ul></div>`;
+      return `<div class="card"><h2>${p.name}</h2><p class="price">$${p.priceUsdMonthly}/mo <span>(₹${p.priceInrMonthly}/mo)</span></p><ul><li>${users}</li><li>${dbs}</li><li>${dashes}</li><li>${ai}</li><li>White-label branding: ${p.features.whiteLabel ? 'Yes' : 'No'}</li><li>Embeddable portals: ${p.features.embedPortal ? 'Yes' : 'No'}</li></ul>${p.id === 'free' ? '' : ['stripe', 'razorpay'].map(provider => `<button data-plan="${p.id}" data-provider="${provider}">Subscribe via ${provider === 'stripe' ? 'Stripe' : 'Razorpay'}</button>`).join(' ')}</div>`;
     })
     .join('\n');
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8" /><title>RJ Metabase Plans &amp; Pricing</title><style>body{font-family:system-ui,sans-serif;margin:2rem auto;max-width:960px;padding:0 1rem;color:#111827}h1{text-align:center}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:1.25rem;margin-top:2rem}.card{border:1px solid #d1d5db;border-radius:12px;padding:1.5rem;background:#fff}.price{font-size:1.5rem;font-weight:700;margin:.5rem 0 1rem}.price span{font-size:.9rem;font-weight:400;color:#6b7280}ul{padding-left:1.2rem;line-height:1.7}</style></head><body><h1>RJ Metabase Subscription Plans</h1><div class="grid">${cards}</div></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8" /><title>RJ Metabase Plans &amp; Pricing</title><style>button{cursor:pointer;padding:.6rem;border:0;color:white;background:#245564;border-radius:.4rem;margin-top:.4rem}body{font-family:system-ui,sans-serif;margin:2rem auto;max-width:960px;padding:0 1rem;color:#111827}h1{text-align:center}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:1.25rem;margin-top:2rem}.card{border:1px solid #d1d5db;border-radius:12px;padding:1.5rem;background:#fff}.price{font-size:1.5rem;font-weight:700;margin:.5rem 0 1rem}.price span{font-size:.9rem;font-weight:400;color:#6b7280}ul{padding-left:1.2rem;line-height:1.7}</style></head><body><h1>RJ Metabase Subscription Plans</h1><div class="grid">${cards}</div><p role="status">Sign in as a workspace administrator to subscribe.</p><script src="/pricing.js"></script></body></html>`;
 }
 
-function createApp(options = {}) {
-  const store = options.store || new WorkspaceStore(options.storePath || null);
-  const stripeSecret = options.stripeSecret ?? process.env.RJ_STRIPE_WEBHOOK_SECRET ?? '';
-  const razorpaySecret = options.razorpaySecret ?? process.env.RJ_RAZORPAY_WEBHOOK_SECRET ?? '';
+function createApp({ storePath, store = new WorkspaceStore(storePath), config = configuration(process.env), send = fetch } = {}) {
+  const { workspace, owner, serviceKey } = config;
+  if (workspace && !store.getWorkspace(workspace))
+    store.createWorkspace({ id: workspace, name: workspace, ownerEmail: owner });
   return http.createServer(async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'");
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    const json = (code, body) => sendJson(res, code, body);
     try {
-      const pathname = (req.url || '/').split('?')[0];
-      const method = req.method || 'GET';
-      if (method === 'GET' && pathname === '/health') return sendJson(res, 200, { status: 'ok', service: 'rj-billing' });
-      if (method === 'GET' && pathname === '/pricing') {
-        const html = renderPricingHtml();
-        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': Buffer.byteLength(html) });
-        return res.end(html);
+      const pathname = req.url.split('?')[0];
+      const post = req.method === 'POST';
+      if (req.method === 'GET') {
+        if (pathname === '/health') return json(200, { status: 'ok' });
+        if (pathname === '/api/plans') return json(200, { plans: listPlans() });
+        if (pathname === '/pricing' || pathname === '/pricing.js') {
+          const js = pathname.endsWith('.js');
+          res.setHeader('Content-Type', js ? 'text/javascript' : 'text/html; charset=utf-8');
+          return res.end(js ? script : renderPricingHtml());
+        }
       }
-      if (method === 'GET' && pathname === '/api/plans') return sendJson(res, 200, { plans: listPlans() });
-      if (method === 'GET' && pathname === '/api/workspaces') return sendJson(res, 200, { workspaces: store.listWorkspaces() });
-      if (method === 'POST' && pathname === '/api/workspaces') {
+      const hook = /^\/api\/webhooks\/(stripe|razorpay)$/.exec(pathname);
+      if (post && hook) {
         const raw = await readBody(req);
-        const workspace = store.createWorkspace(raw ? JSON.parse(raw) : {});
-        return sendJson(res, 201, { workspace, plan: getPlan(workspace.planId) });
+        const verified = hook[1] === 'stripe'
+          ? verifyStripeSignature(raw, req.headers['stripe-signature'], config.stripe.secret)
+          : verifyRazorpaySignature(raw, req.headers['x-razorpay-signature'], config.razorpay.secret);
+        if (!verified) return json(401, { error: 'Invalid signature' });
+        const status = handleEvent(store, hook[1], JSON.parse(raw), req.headers['x-razorpay-event-id'], config);
+        return json(200, { status });
       }
-      const wsMatch = pathname.match(/^\/api\/workspaces\/([^/]+)$/);
-      if (method === 'GET' && wsMatch) {
-        const ws = store.getWorkspace(wsMatch[1]);
-        return ws ? sendJson(res, 200, { workspace: ws, plan: getPlan(ws.planId) }) : sendJson(res, 404, { error: 'Workspace not found' });
+      const trusted = serviceKey?.length >= 32 && equal(req.headers.authorization || '', 'Bearer ' + serviceKey);
+      if (post && pathname === '/api/checkout') {
+        if (!trusted && !await isAdmin(req, config, send))
+          return json(403, { error: 'Sign in to Metabase as a workspace administrator.' });
+        return json(200, await checkout(store, config, workspace, JSON.parse(await readBody(req)), send));
       }
-      const quotaMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/check-quota$/);
-      if (method === 'POST' && quotaMatch) {
-        const ws = store.getWorkspace(quotaMatch[1]);
-        if (!ws) return sendJson(res, 404, { error: 'Workspace not found' });
-        const raw = await readBody(req);
-        const body = raw ? JSON.parse(raw) : {};
-        const result = checkQuota(ws, body.action, body.amount ?? 1);
-        return sendJson(res, result.allowed ? 200 : 402, result);
+      if (!trusted) return json(401, { error: 'Service authentication required' });
+      if (pathname === '/api/workspaces') {
+        if (post) return json(201, { workspace: store.createWorkspace(JSON.parse(await readBody(req))) });
+        if (req.method === 'GET') return json(200, { workspaces: Object.keys(store.state.workspaces).map(id => store.getWorkspace(id)) });
       }
-      const usageMatch = pathname.match(/^\/api\/workspaces\/([^/]+)\/usage$/);
-      if (method === 'POST' && usageMatch) {
-        const raw = await readBody(req);
-        const body = raw ? JSON.parse(raw) : {};
-        return sendJson(res, 200, { workspace: store.recordUsage(usageMatch[1], body.metric, body.delta ?? 1) });
+      const match = /^\/api\/workspaces\/([\w-]+)(?:\/(observe|consume|check-quota|checkout))?$/.exec(pathname);
+      if (match) {
+        const [, id, operation] = match;
+        const ws = store.getWorkspace(id);
+        if (!ws) return json(404, { error: 'Workspace not found' });
+        if (!operation && req.method === 'GET') return json(200, { workspace: ws, plan: getPlan(ws.planId) });
+        if (post && operation) {
+          const body = JSON.parse(await readBody(req));
+          if (operation === 'checkout') return json(200, await checkout(store, config, id, body, send));
+          const result = store.apply(id, operation, body);
+          return json(result.allowed ? 200 : 402, result);
+        }
       }
-      if (method === 'POST' && pathname === '/api/webhooks/stripe') {
-        const raw = await readBody(req);
-        if (!verifyStripeSignature(raw, req.headers['stripe-signature'], stripeSecret)) return sendJson(res, 401, { error: 'Invalid Stripe signature' });
-        return sendJson(res, 200, handleStripeEvent(JSON.parse(raw), store));
-      }
-      if (method === 'POST' && pathname === '/api/webhooks/razorpay') {
-        const raw = await readBody(req);
-        if (!verifyRazorpaySignature(raw, req.headers['x-razorpay-signature'], razorpaySecret)) return sendJson(res, 401, { error: 'Invalid Razorpay signature' });
-        return sendJson(res, 200, handleRazorpayEvent(JSON.parse(raw), store));
-      }
-      return sendJson(res, 404, { error: 'Not found' });
+      return json(404, { error: 'Not found' });
     } catch (err) {
-      const status = err.message && err.message.includes('not found') ? 404 : 400;
-      return sendJson(res, status, { error: err.message || 'Bad request' });
+      if (err.status) return json(err.status, { error: err.message });
+      if (err instanceof SyntaxError || err instanceof TypeError) return json(400, { error: 'Invalid request' });
+      return json(503, { error: 'Billing unavailable' });
     }
   });
 }
 
 if (require.main === module) {
-  const port = Number(process.env.RJ_BILLING_PORT || 8090);
-  const storePath = process.env.RJ_BILLING_DATA_FILE || path.join('/app/data', 'billing-state.json');
-  createApp({ storePath }).listen(port, '0.0.0.0', () => console.log(`rj-billing listening on port ${port}`));
+  if (!(process.env.RJ_BILLING_KEY?.length >= 32)) throw new Error('Configure a strong RJ_BILLING_KEY');
+  createApp({ storePath: process.env.RJ_BILLING_DATA_FILE || '/app/data/billing-state.json' })
+    .listen(Number(process.env.RJ_BILLING_PORT || 8090), '0.0.0.0');
 }
-
 module.exports = { createApp, renderPricingHtml };

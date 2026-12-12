@@ -1,119 +1,131 @@
 'use strict';
-
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const http = require('node:http');
 const { createApp } = require('./server');
+const { WorkspaceStore } = require('./store');
+const { configuration } = require('./checkout');
 
-const TEST_STRIPE_KEY = 'unit-test-stripe-signing-key';
-const TEST_RAZORPAY_KEY = 'unit-test-razorpay-signing-key';
+const config = configuration({
+  RJ_WORKSPACE_ID: 'acme', RJ_WORKSPACE_OWNER: 'owner@example.org', RJ_BILLING_KEY: crypto.randomBytes(32).toString('hex'),
+  RJ_STRIPE_WEBHOOK_SECRET: 'stripe-test', RJ_STRIPE_API_KEY: 'test', RJ_STRIPE_PRO_PRICE: 'price_pro',
+  RJ_RAZORPAY_WEBHOOK_SECRET: 'razor-test', RJ_RAZORPAY_KEY_ID: 'test', RJ_RAZORPAY_KEY_SECRET: 'key',
+  RJ_RAZORPAY_BUSINESS_PLAN: 'plan_b', RJ_BILLING_ORIGIN: 'https://billing.example.org', RJ_METABASE_INTERNAL_URL: 'http://app:8080',
+});
+const key = { Authorization: 'Bearer ' + config.serviceKey };
+const url = '/api/workspaces/acme';
+const now = Math.floor(Date.now() / 1000);
+const sign = (secret, value) => crypto.createHmac('sha256', secret).update(value).digest('hex');
 
-function startTestServer() {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rj-billing-test-'));
-  const storePath = path.join(tmpDir, 'state.json');
-  const server = createApp({ storePath, stripeSecret: TEST_STRIPE_KEY, razorpaySecret: TEST_RAZORPAY_KEY });
-  return new Promise((resolve) => {
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      resolve({
-        port,
-        close: () => new Promise((done) => server.close(() => { fs.rmSync(tmpDir, { recursive: true, force: true }); done(); })),
-      });
-    });
-  });
+async function server(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'billing-'));
+  const file = path.join(dir, 'state.json');
+  const store = new WorkspaceStore(file);
+  const calls = [];
+  const send = async (url, options) => {
+    if (url === 'http://app:8080/api/user/current')
+      return Response.json({ is_superuser: options.headers.cookie === 'admin=yes' });
+    calls.push({ url, ...options });
+    return Response.json({ url: 'https://checkout.stripe.com/x', short_url: 'https://rzp.io/y' });
+  };
+  const srv = createApp({ store, config, send });
+  await new Promise(resolve => srv.listen(0, '127.0.0.1', resolve));
+  t.after(() => { srv.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  async function call(endpoint, body, headers = key) {
+    const r = await fetch('http://127.0.0.1:' + srv.address().port + endpoint,
+      { headers, method: body === undefined ? 'GET' : 'POST', body: JSON.stringify(body) });
+    return { status: r.status, data: r.headers.get('content-type').includes('json') ? await r.json() : await r.text() };
+  }
+  return { store, file, call, calls };
 }
 
-function request(port, method, urlPath, body, headers = {}) {
-  const rawBody = body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body);
-  return new Promise((resolve, reject) => {
-    const req = http.request(
-      { hostname: '127.0.0.1', port, path: urlPath, method, headers: { ...(rawBody ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(rawBody) } : {}), ...headers } },
-      (res) => {
-        const chunks = [];
-        res.on('data', (c) => chunks.push(c));
-        res.on('end', () => {
-          const text = Buffer.concat(chunks).toString('utf8');
-          let json = null;
-          try { json = JSON.parse(text); } catch { json = null; }
-          resolve({ status: res.statusCode, text, json });
-        });
-      }
-    );
-    req.on('error', reject);
-    if (rawBody) req.write(rawBody);
-    req.end();
-  });
-}
+test('public plans, protected management, no self-upgrade or usage reset', async t => {
+  const { call } = await server(t);
+  assert.equal((await call('/health')).status, 200);
+  assert.equal((await call('/api/plans')).data.plans.length, 3);
+  assert.match((await call('/pricing')).data, /Subscribe via Stripe/);
+  assert.equal((await call(url, undefined, {})).status, 401);
+  assert.equal((await call('/api/workspaces', { name: 'b', ownerEmail: 'b@c', planId: 'pro' })).status, 400);
+  assert.equal((await call(url + '/usage', { delta: -1 })).status, 404);
+  assert.equal((await call(url + '/consume', { action: 'ai_query', amount: -1 })).status, 400);
+  assert.equal((await call(url + '/check-quota', { action: 'constructor' })).status, 400);
+  assert.equal((await call('/api/workspaces/__proto__')).status, 404);
+});
 
-test('health, plans, and pricing page work end-to-end', async () => {
-  const srv = await startTestServer();
-  try {
-    const health = await request(srv.port, 'GET', '/health');
-    assert.equal(health.status, 200);
-    assert.equal(health.json.status, 'ok');
-    const plans = await request(srv.port, 'GET', '/api/plans');
-    assert.equal(plans.status, 200);
-    assert.deepEqual(plans.json.plans.map((p) => p.id), ['free', 'pro', 'business']);
-    const pricing = await request(srv.port, 'GET', '/pricing');
-    assert.equal(pricing.status, 200);
-    assert.match(pricing.text, /RJ Metabase Subscription Plans/);
-  } finally {
-    await srv.close();
+test('an observed batch over the limit is rejected, deletion restores capacity', async t => {
+  const { call } = await server(t);
+  for (const [metric, max] of [['databases', 1], ['users', 3], ['dashboards', 5]]) {
+    const observe = (before, after) => call(url + '/observe', { metric, before, after });
+    assert.equal((await observe(0, max)).status, 200);
+    assert.equal((await observe(max, max + 2)).status, 402);
+    assert.equal((await call(url)).data.workspace.usage[metric], max);
+    assert.equal((await observe(max, max - 1)).status, 200);
+    assert.equal((await observe(max - 1, max)).status, 200);
   }
 });
 
-test('workspace creation, usage tracking, and free plan quota enforcement', async () => {
-  const srv = await startTestServer();
-  try {
-    const created = await request(srv.port, 'POST', '/api/workspaces', { name: 'Acme Analytics', ownerEmail: 'owner@acme.com' });
-    assert.equal(created.status, 201);
-    const wsId = created.json.workspace.id;
-    const allowDb = await request(srv.port, 'POST', `/api/workspaces/${wsId}/check-quota`, { action: 'add_database' });
-    assert.equal(allowDb.status, 200);
-    await request(srv.port, 'POST', `/api/workspaces/${wsId}/usage`, { metric: 'databases', delta: 1 });
-    const blockDb = await request(srv.port, 'POST', `/api/workspaces/${wsId}/check-quota`, { action: 'add_database' });
-    assert.equal(blockDb.status, 402);
-    assert.equal(blockDb.json.upgradeRequired, true);
-  } finally {
-    await srv.close();
-  }
+test('only one concurrent final prompt succeeds, credits survive restart and reset at UTC month change', async t => {
+  const { call, store, file } = await server(t);
+  const consume = amount => call(url + '/consume', { action: 'ai_query', amount });
+  assert.equal((await consume(19)).status, 200);
+  assert.deepEqual((await Promise.all([consume(1), consume(1)])).map(r => r.status).sort(), [200, 402]);
+  assert.equal(new WorkspaceStore(file).getWorkspace('acme').usage.aiQueriesThisMonth, 20);
+  store.commit({ ...store.getWorkspace('acme'), period: '2000-01' });
+  assert.equal((await consume(1)).status, 200);
+  assert.equal(store.getWorkspace('acme').usage.aiQueriesThisMonth, 1);
 });
 
-test('Stripe webhook verifies signature, upgrades to Pro, and downgrades on cancel', async () => {
-  const srv = await startTestServer();
-  try {
-    const created = await request(srv.port, 'POST', '/api/workspaces', { name: 'Stripe Co', ownerEmail: 'founder@stripeco.com' });
-    const wsId = created.json.workspace.id;
-    const payload = JSON.stringify({ id: 'evt_stripe_1', type: 'checkout.session.completed', data: { object: { subscription: 'sub_12345', metadata: { workspaceId: wsId, planId: 'pro' } } } });
-    const bad = await request(srv.port, 'POST', '/api/webhooks/stripe', payload, { 'stripe-signature': 't=1700000000,v1=bad' });
-    assert.equal(bad.status, 401);
-    const ts = '1700000000';
-    const sig = crypto.createHmac('sha256', TEST_STRIPE_KEY).update(`${ts}.${payload}`).digest('hex');
-    const ok = await request(srv.port, 'POST', '/api/webhooks/stripe', payload, { 'stripe-signature': `t=${ts},v1=${sig}` });
-    assert.equal(ok.status, 200);
-    assert.equal(ok.json.workspace.planId, 'pro');
-  } finally {
-    await srv.close();
-  }
+test('browser checkout requires exact origin and a Metabase administrator', async t => {
+  const { call, calls } = await server(t);
+  const checkout = headers => call('/api/checkout', { plan: 'pro', provider: 'stripe' },
+    { 'x-rj-checkout': '1', origin: config.origin, ...headers });
+  assert.equal((await checkout({ cookie: 'admin=no' })).status, 403);
+  assert.equal((await checkout({ cookie: 'admin=yes', origin: 'https://other.example.org' })).status, 403);
+  assert.equal((await checkout({ cookie: 'admin=yes' })).status, 200);
+  assert.equal((await checkout({ cookie: 'admin=yes' })).status, 200);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].body.get('line_items[0][price]'), 'price_pro');
 });
 
-test('Razorpay webhook verifies signature and upgrades workspace to Business', async () => {
-  const srv = await startTestServer();
-  try {
-    const created = await request(srv.port, 'POST', '/api/workspaces', { name: 'India Agency', ownerEmail: 'team@agency.in' });
-    const wsId = created.json.workspace.id;
-    const payload = JSON.stringify({ event: 'subscription.activated', created_at: 1700000001, payload: { subscription: { entity: { id: 'sub_billing_999', notes: { workspaceId: wsId, planId: 'business' } } } } });
-    const bad = await request(srv.port, 'POST', '/api/webhooks/razorpay', payload, { 'x-razorpay-signature': 'wrong' });
-    assert.equal(bad.status, 401);
-    const sig = crypto.createHmac('sha256', TEST_RAZORPAY_KEY).update(payload).digest('hex');
-    const ok = await request(srv.port, 'POST', '/api/webhooks/razorpay', payload, { 'x-razorpay-signature': sig });
-    assert.equal(ok.status, 200);
-    assert.equal(ok.json.workspace.planId, 'business');
-  } finally {
-    await srv.close();
+test('Stripe checks signature freshness, checkout binding, price, duplicates, order and cancellation', async t => {
+  const { call, calls, store, file } = await server(t);
+  await call('/api/checkout', { provider: 'stripe', plan: 'pro' });
+  const checkoutId = calls[0].body.get('subscription_data[metadata][checkoutId]');
+  const sub = { id: 'sub_1', status: 'active', metadata: { workspaceId: 'acme', checkoutId }, items: { data: [{ price: { id: 'price_pro' } }] } };
+  const event = { id: 'e1', created: now, type: 'customer.subscription.created', data: { object: sub } };
+  function deliver(body, ts = now, secret = config.stripe.secret) {
+    const mac = sign(secret, ts + '.' + JSON.stringify(body));
+    return call('/api/webhooks/stripe', body, { 'stripe-signature': 't=' + ts + ',v1=' + mac + ',v1=invalid' });
   }
+  assert.equal((await deliver(event, now, 'wrong')).status, 401);
+  assert.equal((await deliver(event, now - 1000)).status, 401);
+  assert.equal((await deliver({ ...event, data: { object: { ...sub, items: {} } } })).status, 422);
+  assert.equal((await deliver(event)).data.status, 'processed');
+  assert.equal((await deliver(event)).data.status, 'duplicate');
+  assert.equal(new WorkspaceStore(file).getWorkspace('acme').planId, 'pro');
+  assert.equal((await deliver({ ...event, id: 'e2', type: 'customer.subscription.deleted', created: now - 1 })).data.status, 'stale');
+  await deliver({ ...event, id: 'e3', type: 'customer.subscription.deleted' });
+  assert.equal((await deliver({ ...event, id: 'e4' })).data.status, 'unrelated');
+  assert.equal(store.getWorkspace('acme').planId, 'free');
+});
+
+test('Razorpay uses signed raw bytes, subscription notes and the event ID header', async t => {
+  const { call, calls, store } = await server(t);
+  const checkout = await call('/api/checkout', { provider: 'razorpay', plan: 'business' });
+  assert.equal(checkout.data.url, 'https://rzp.io/y');
+  const { notes, plan_id } = JSON.parse(calls[0].body);
+  const entity = { notes, plan_id, id: 'sub_2', status: 'active' };
+  function deliver(id, type, secret = config.razorpay.secret) {
+    const event = { event: type, created_at: now, payload: { subscription: { entity } } };
+    return call('/api/webhooks/razorpay', event, { 'x-razorpay-event-id': id, 'x-razorpay-signature': sign(secret, JSON.stringify(event)) });
+  }
+  assert.equal((await deliver('a', 'subscription.activated', 'wrong')).status, 401);
+  assert.equal((await deliver('a', 'subscription.activated')).data.status, 'processed');
+  assert.equal((await deliver('a', 'subscription.activated')).data.status, 'duplicate');
+  assert.equal(store.getWorkspace('acme').planId, 'business');
+  assert.equal((await deliver('b', 'subscription.cancelled')).data.status, 'processed');
+  assert.equal(store.getWorkspace('acme').planId, 'free');
 });
