@@ -1,4 +1,5 @@
 """One worker owns all imports, scheduled refreshes and their durable table mappings."""
+from contextlib import closing
 import json
 import os
 from pathlib import Path
@@ -127,8 +128,10 @@ def app(env, start):
         if not 0 <= length <= LIMIT:
             raise Invalid("Maximum upload size is 12 MiB.")
         content = env["wsgi.input"].read(length)
+        if len(content) != length:
+            raise Invalid("The upload was interrupted. Send the complete file again.")
         query = {k: v[0] for k, v in parse_qs(env["QUERY_STRING"]).items()}
-        with lock, connect() as db:
+        with lock, closing(connect()) as db:
             result = dispatch(db, path, query, content)
         return reply("200 OK", result)
     except Invalid as error:
@@ -141,7 +144,7 @@ def app(env, start):
 
 def scheduler():
     while True:
-        with lock, connect() as db:
+        with lock, closing(connect()) as db:
             scheduled(db)
         time.sleep(60)
 

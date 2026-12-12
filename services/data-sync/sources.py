@@ -25,8 +25,10 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def fetch(url, headers, body=None):
+def fetch(url, headers, body=None, *, expected_status=None):
     with build_opener(NoRedirect).open(Request(url, headers=headers, data=body), timeout=90) as response:
+        if expected_status is not None and response.status != expected_status:
+            raise Invalid("Unexpected Metabase response. Check the deployed version before retrying.")
         content = response.read(LIMIT + 1)
         if len(content) > LIMIT:
             raise Invalid("The response is too large. Narrow the selected range.")
@@ -38,7 +40,10 @@ def token(env):
                       "refresh_token": env["GOOGLE_REFRESH_TOKEN"], "grant_type": "refresh_token"})
     body, _ = fetch("https://oauth2.googleapis.com/token", {"Content-Type": "application/x-www-form-urlencoded"},
                     form.encode())
-    return json.loads(body)["access_token"]
+    access = json.loads(body).get("access_token")
+    if not isinstance(access, str) or not access.strip():
+        raise Invalid("Google did not return an access token. Check the offline grant.")
+    return access
 
 
 def sheet_source(data):
@@ -53,9 +58,23 @@ def sheet_source(data):
 
 def get_rows(source, env):
     url = ("https://sheets.googleapis.com/v4/spreadsheets/" + source["spreadsheet"] +
-           "/values/" + quote(source["range"], safe="") + "?majorDimension=ROWS")
+           "/values/" + quote(source["range"], safe="") +
+           "?majorDimension=ROWS&valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING")
     content, _ = fetch(url, {"Authorization": "Bearer " + token(env)})
-    return json.loads(content).get("values", [])
+    rows = json.loads(content).get("values", [])
+    if not isinstance(rows, list) or not all(isinstance(row, list) for row in rows):
+        raise Invalid("Google returned an invalid range.")
+    return rows
+
+
+def xls_value(cell, datemode):
+    if cell.ctype == xlrd.XL_CELL_DATE:
+        return xlrd.xldate_as_datetime(cell.value, datemode)
+    if cell.ctype == xlrd.XL_CELL_BOOLEAN:
+        return bool(cell.value)
+    if cell.ctype == xlrd.XL_CELL_NUMBER and cell.value.is_integer():
+        return int(cell.value)
+    return cell.value
 
 
 def file_rows(ext, content):
@@ -78,9 +97,10 @@ def file_rows(ext, content):
         book = xlrd.open_workbook(file_contents=content, on_demand=True)
         try:
             sheet = book.sheet_by_index(0)
+            if sheet.ncols > 250 or sheet.nrows > MAX_ROWS + 1:
+                raise Invalid("Excel sheet exceeds the row or column limit.")
             for i in range(sheet.nrows):
-                yield [xlrd.xldate_as_datetime(c.value, book.datemode) if c.ctype == xlrd.XL_CELL_DATE else c.value
-                       for c in sheet.row(i)]
+                yield [xls_value(cell, book.datemode) for cell in sheet.row(i)]
         finally:
             book.release_resources()
     else:
@@ -94,8 +114,10 @@ def csv_data(rows):
     for row in rows:
         if not any(value is not None and str(value).strip() for value in row):
             continue
+        if any("\x00" in str(value) for value in row):
+            raise Invalid("Unsupported cell contents.")
         if not headers:
-            headers = [str(value or "").strip() for value in row]
+            headers = [str(value).strip() if value is not None else "" for value in row]
             if len(headers) > 250 or not all(headers) or len({h.casefold() for h in headers}) != len(headers):
                 raise Invalid("Use up to 250 unique, nonempty column names.")
             writer.writerow(headers)
@@ -103,8 +125,6 @@ def csv_data(rows):
         if len(row) > len(headers) or count >= MAX_ROWS:
             raise Invalid("A row is wider than the header or the data exceeds 100,000 rows.")
         cells = [v.isoformat() if isinstance(v, datetime.date) else v for v in row]
-        if any("\x00" in str(v) for v in cells):
-            raise Invalid("Unsupported cell contents.")
         writer.writerow(cells + [None] * (len(headers) - len(row)))
         count += 1
         if out.tell() > LIMIT:
@@ -127,7 +147,13 @@ def upload(name, content, table_id=None):
     filename = re.sub(r"[^a-zA-Z0-9_-]+", "_", name).strip("_") or "spreadsheet"
     parts += [f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{filename}.csv"\r\n'.encode(),
               b"Content-Type: text/csv\r\n\r\n", content, f"\r\n--{boundary}--\r\n".encode()]
-    path = f"table/{table_id}/replace-csv" if table_id else "upload/csv"
-    response, meta = fetch(os.environ["MB_URL"].rstrip("/") + "/api/" + path, headers, b"".join(parts))
-    if not table_id:
-        return int(meta["metabase-table-id"]), int(json.loads(response))
+    # A separate endpoint makes older servers fail closed. Never retry a failed refresh with replace-csv.
+    creating = table_id is None
+    path = "upload/csv" if creating else f"table/{table_id}/replace-csv-atomic"
+    response, meta = fetch(os.environ["MB_URL"].rstrip("/") + "/api/" + path, headers, b"".join(parts),
+                           expected_status=200 if creating else 204)
+    if creating:
+        table, model = int(meta["metabase-table-id"]), int(json.loads(response))
+        if min(table, model) < 1:
+            raise Invalid("Missing Metabase table or model ID. Check the collection before retrying.")
+        return table, model
