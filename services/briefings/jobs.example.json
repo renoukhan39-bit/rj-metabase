@@ -1,0 +1,11 @@
+[
+  {
+    "id": "weekday-sales", "title": "Daily sales", "card": 42,
+    "time": "09:00", "zone": "Asia/Kolkata", "days": [1, 2, 3, 4, 5],
+    "destinations": [
+      {"kind": "email", "to": "sales@example.org"},
+      {"kind": "slack", "webhookEnv": "SALES_WEBHOOK"},
+      {"kind": "whatsapp", "to": "12025550123", "template": "daily_briefing", "language": "en_US"}
+    ]
+  }
+]
