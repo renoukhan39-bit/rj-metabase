@@ -110,3 +110,8 @@ assert "customer" in names and "postgres" not in names
 usage = request(billing, headers=auth)["workspace"]["usage"]
 assert usage == {"users": 3, "databases": 1, "dashboards": 5, "aiQueriesThisMonth": 20}, usage
 print("Verified persisted capacity, refusals, rollback and recovery", usage)
+
+# Only the disposable runner has the prebuilt test images and an isolated Docker host.
+if os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("GITHUB_WORKFLOW") == "RJ Billing Tests":
+    from postgres_live import verify_postgres
+    verify_postgres(request)

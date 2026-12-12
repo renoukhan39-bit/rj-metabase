@@ -27,7 +27,9 @@ For the configured workspace, the service reads committed counts from the applic
 
 The Metabot streaming route consumes a credit before starting inference. A provider failure after dispatch still counts. Credits reset at the UTC month boundary. POST /api/workspaces/{id}/check-quota with a JSON action for a read-only check or GET /api/workspaces/{id} to see usage. Send the service key as a Bearer credential only from a trusted backend. Feature flags returned by check-quota are for integrations. They do not disable standalone deployments of sibling products.
 
-The single writer atomically replaces /app/data/billing-state.json. Back up this volume with the application DB. Never share it between replicas. Run `node --test services/rj-billing/server.test.js` for local checks. CI runs live.py against a disposable instance, with no real payments.
+The single writer atomically replaces /app/data/billing-state.json. Back up this volume with the application DB. Never share it between replicas. Recreate the app container when enabling or disabling billing so it picks up the new environment. Keep the workspace ID and billing volume across restarts to retain subscription state and credits.
+
+Run `node --test services/rj-billing/server.test.js` and `python3 -B -m unittest discover -s services/rj-billing -v` for local checks. The RJ Billing Tests workflow runs `live.py` against a disposable H2 installation and a separate PostgreSQL app database. The PostgreSQL test enables billing over existing data, races two writes, takes the test billing service offline and checks committed rows directly. Checkout and signed webhooks use test fixtures. No payments are made.
 
 ## Combine with isolated workspaces
 

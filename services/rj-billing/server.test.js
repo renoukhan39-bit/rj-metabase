@@ -145,6 +145,8 @@ test('browser checkout requires exact origin and a Metabase administrator', asyn
 
 test('Stripe checks signature freshness, checkout binding, price, duplicates, order and cancellation', async t => {
   const { call, calls, store, file } = await server(t);
+  const dashboards = (before, after) => call(url + '/observe', { metric: 'dashboards', before, after });
+  assert.equal((await dashboards(5, 6)).status, 402);
   await call('/api/checkout', { provider: 'stripe', plan: 'pro' });
   const checkoutId = calls[0].body.get('subscription_data[metadata][checkoutId]');
   const sub = { id: 'sub_1', status: 'active', metadata: { workspaceId: 'acme', checkoutId }, items: { data: [{ price: { id: 'price_pro' } }] } };
@@ -155,14 +157,25 @@ test('Stripe checks signature freshness, checkout binding, price, duplicates, or
   }
   assert.equal((await deliver(event, now, 'wrong')).status, 401);
   assert.equal((await deliver(event, now - 1000)).status, 401);
+  for (const metadata of [{ workspaceId: 'other', checkoutId }, { workspaceId: 'acme', checkoutId: 'other' }]) {
+    assert.equal((await deliver({ ...event, data: { object: { ...sub, metadata } } })).data.status, 'unrelated');
+  }
   assert.equal((await deliver({ ...event, data: { object: { ...sub, items: {} } } })).status, 422);
+  assert.equal((await dashboards(5, 6)).status, 402);
   assert.equal((await deliver(event)).data.status, 'processed');
   assert.equal((await deliver(event)).data.status, 'duplicate');
   assert.equal(new WorkspaceStore(file).getWorkspace('acme').planId, 'pro');
+  assert.equal((await dashboards(5, 50)).status, 200);
+  assert.equal((await dashboards(50, 51)).status, 402);
+  assert.equal((await call(url + '/consume', { action: 'ai_query', amount: 500 })).status, 200);
+  assert.equal((await call(url + '/consume', { action: 'ai_query' })).status, 402);
   assert.equal((await deliver({ ...event, id: 'e2', type: 'customer.subscription.deleted', created: now - 1 })).data.status, 'stale');
   await deliver({ ...event, id: 'e3', type: 'customer.subscription.deleted' });
   assert.equal((await deliver({ ...event, id: 'e4' })).data.status, 'unrelated');
   assert.equal(store.getWorkspace('acme').planId, 'free');
+  assert.equal((await dashboards(40, 39)).status, 200);
+  assert.equal((await dashboards(39, 40)).status, 402);
+  assert.equal((await call(url + '/consume', { action: 'ai_query' })).status, 402);
 });
 
 test('Razorpay uses signed raw bytes, subscription notes and the event ID header', async t => {
@@ -179,6 +192,11 @@ test('Razorpay uses signed raw bytes, subscription notes and the event ID header
   assert.equal((await deliver('a', 'subscription.activated')).data.status, 'processed');
   assert.equal((await deliver('a', 'subscription.activated')).data.status, 'duplicate');
   assert.equal(store.getWorkspace('acme').planId, 'business');
+  for (const metric of ['users', 'databases', 'dashboards'])
+    assert.equal((await call(url + '/observe', { metric, before: 500, after: 600 })).status, 200);
+  assert.equal((await call(url + '/consume', { action: 'ai_query', amount: 5000 })).status, 200);
+  assert.equal((await call(url + '/consume', { action: 'ai_query' })).status, 402);
   assert.equal((await deliver('b', 'subscription.cancelled')).data.status, 'processed');
   assert.equal(store.getWorkspace('acme').planId, 'free');
+  assert.equal((await deliver('c', 'subscription.activated')).data.status, 'unrelated');
 });
