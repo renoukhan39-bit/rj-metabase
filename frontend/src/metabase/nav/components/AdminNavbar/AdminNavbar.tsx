@@ -37,7 +37,7 @@ export const AdminNavbar = ({
   useRegisterShortcut([
     {
       id: "admin-change-tab",
-      perform: (_, event) => {
+      perform: (_, event?: KeyboardEvent) => {
         if (!event?.key) {
           return;
         }

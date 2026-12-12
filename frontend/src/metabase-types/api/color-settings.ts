@@ -21,3 +21,17 @@ export type ColorSettings = Partial<Record<ColorSettingsKey, string>> & {
   "core-filter"?: never;
   "core-summarize"?: never;
 };
+
+export type ClientBrandColors = Required<Pick<ColorSettings, "brand" | "accent0">>;
+
+export function clientPalette(
+  applicationColors?: ColorSettings | null,
+  clientColors?: ClientBrandColors | null,
+) {
+  return {
+    brand: "#176B70",
+    accent0: "#BD5836",
+    ...applicationColors,
+    ...clientColors,
+  };
+}

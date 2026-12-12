@@ -49,7 +49,7 @@ export function DashboardTabs({
   useRegisterShortcut([
     {
       id: "dashboard-change-tab",
-      perform: (_, event) => {
+      perform: (_, event?: KeyboardEvent) => {
         if (!event?.key) {
           return;
         }

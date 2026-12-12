@@ -43,6 +43,13 @@ const settingsLayout = () =>
     },
   }));
 
+const clientBrandingSettings = () =>
+  import(
+    /* webpackChunkName: "admin-settings" */ "./settings/components/SettingsPages/ClientBrandingSettingsPage"
+  ).then(({ ClientBrandingSettingsPage }) => ({
+    Component: ClientBrandingSettingsPage,
+  }));
+
 const generalSettings = () =>
   import(
     /* webpackChunkName: "admin-settings" */ "./settings/components/SettingsPages/GeneralSettingsPage"
@@ -178,6 +185,7 @@ export const getSettingsRoutes = (store: Store<State>) => {
       <Route element={<SettingsPageGuard />}>
         <Route index element={redirect(Urls.SETTINGS_INDEX_SLUG)} />
         <Route path="general" lazy={generalSettings} />
+        <Route path="client-branding" lazy={clientBrandingSettings} />
         <Route path="updates" lazy={updatesSettings} />
         <Route path="email" lazy={emailSettings} />
         <Route path="slack" lazy={slackSettings} />

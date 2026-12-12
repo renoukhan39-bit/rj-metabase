@@ -1,0 +1,48 @@
+name: RJ client branding
+
+on:
+  pull_request:
+    paths:
+      - "frontend/src/metabase/admin/settings/components/SettingsPages/*rand*"
+      - "frontend/src/metabase/common/components/LogoIcon/**"
+      - "frontend/src/metabase/selectors/settings.ts"
+      - "frontend/src/metabase/AppThemeProvider.tsx"
+      - "resources/frontend_client/app/assets/img/logo.svg"
+      - "src/metabase/appearance/**"
+      - "src/metabase/channel/email/logo.clj"
+      - "docker-compose.domain.yml"
+      - "bin/verify-rj-branding"
+      - ".github/workflows/ci-rj-branding.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: true
+          persist-credentials: false
+      - name: Build production assets and application
+        run: |
+          docker build --target build -f Dockerfile.local -t rj-branding:build .
+          docker build -f Dockerfile.local -t rj-metabase:local .
+      - name: Verify anonymous branding, authenticated changes and HTTPS routing
+        run: ./bin/verify-rj-branding
+      - name: Run focused frontend tests
+        run: |
+          docker run --rm --entrypoint bash rj-branding:build -c \
+            'bun run test-unit-agent ClientBrandingSettingsPage.unit.spec read-brand-logo.unit.spec use-help-link.unit.spec SiteUrlWidget.unit.spec selectors/selectors.unit.spec --runInBand'
+      - name: Check frontend types
+        run: docker run --rm --entrypoint bash rj-branding:build -c 'bun run type-check'
+      - name: Run focused appearance tests
+        if: success() || failure()
+        run: |
+          docker run --rm --entrypoint bash \
+            -v "$PWD/test:/app/test:ro" -v "$PWD/test_config:/app/test_config:ro" \
+            -v "$PWD/test_modules:/app/test_modules:ro" -v "$PWD/test_resources:/app/test_resources:ro" \
+            rj-branding:build -c "./bin/test-agent --oss :only '[metabase.appearance.settings-test]'"

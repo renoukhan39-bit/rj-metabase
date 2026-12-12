@@ -1,7 +1,9 @@
 import { t } from "ttag";
 import _ from "underscore";
 
+import { ExternalLink } from "metabase/common/components/ExternalLink";
 import { LogoIcon } from "metabase/common/components/LogoIcon";
+import { RJ_PROJECT_URL } from "metabase/common/utils/help-url";
 import { useSelector } from "metabase/redux";
 import {
   getApplicationName,
@@ -46,6 +48,7 @@ export const AboutModal = ({
       title={t`Thanks for using ${applicationName}!`}
     >
       <Stack gap={14}>
+        <ExternalLink href={RJ_PROJECT_URL}>{t`Project website`}</ExternalLink>
         <Title order={5}>
           {t`You're on version`} {tag}
         </Title>

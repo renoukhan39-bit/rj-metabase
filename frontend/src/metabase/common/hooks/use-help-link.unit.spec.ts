@@ -38,7 +38,7 @@ const setup = (opts?: SetupOptions) => {
 };
 
 const defaultHelpLink =
-  "https://www.metabase.com/help?utm_source=in-product&utm_medium=menu&utm_campaign=help&instance_version=0.2";
+  "https://github.com/renoukhan39-bit/rj-metabase/issues";
 const premiumHelpLink =
   "https://www.metabase.com/help-premium?utm_source=in-product&utm_medium=menu&utm_campaign=help&instance_version=0.2";
 

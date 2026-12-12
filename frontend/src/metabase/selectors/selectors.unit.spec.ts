@@ -97,40 +97,16 @@ describe("getIsPaidPlan", () => {
 // }
 
 describe("getDocsUrl", () => {
-  // all of these should point to the same doc URL
-  [
-    ["v0.41.0", "v0.41"],
-    [undefined, "latest"],
-    ["v0.41.1-SNAPSHOT", "latest"],
-    ["v0.41.2-rc1", "v0.41"],
-    ["v0.41.3-RC2", "v0.41"],
-    ["v1.41.4", "v0.41"],
-    ["v1.41.3-snapshot", "latest"],
-    ["v1.41.2-rc1", "v0.41"],
-    ["v1.41.1-RANDOM-SUFFIX", "v0.41"],
-  ].forEach((v) => {
-    it("handles version " + v[0] + " by pointing it to " + v[1], () => {
-      const state = createMockState({
-        settings: createMockSettingsState({
-          version: { tag: v[0] },
-        }),
-      });
-
-      expect(getDocsUrl(state, { page: "foo/bar" })).toBe(
-        "https://www.metabase.com/docs/" + v[1] + "/foo/bar.html",
-      );
-    });
-  });
-
-  it("handles anchor", () => {
+  it.each([
+    ["abcdef1", "abcdef1"],
+    ["?", "main"],
+    [undefined, "main"],
+  ])("links to the shipped documentation for build %s", (hash, revision) => {
     const state = createMockState({
-      settings: createMockSettingsState({
-        version: { tag: "v0.41.0" },
-      }),
+      settings: createMockSettingsState({ version: { hash } }),
     });
-
-    expect(getDocsUrl(state, { page: "foo/bar", anchor: "baz" })).toBe(
-      "https://www.metabase.com/docs/v0.41/foo/bar.html#baz",
+    expect(getDocsUrl(state, { page: "questions/start", anchor: "models" })).toBe(
+      `https://github.com/renoukhan39-bit/rj-metabase/blob/${revision}/docs/questions/start.md#models`,
     );
   });
 
@@ -150,8 +126,8 @@ describe("getDocsUrl", () => {
         },
       }),
     );
-    expect(url.pathname).toBe("/search");
-    expect(url.searchParams.get("query")).toBe("kitten meow");
+    expect(url.pathname).toBe("/renoukhan39-bit/rj-metabase/search");
+    expect(url.searchParams.get("q")).toBe("path:docs kitten meow");
     expect(url.searchParams.get("utm_source")).toBe("product");
     expect(url.searchParams.get("utm_medium")).toBe("command-palette");
     expect(url.searchParams.get("utm_campaign")).toBe("docs-search");
