@@ -30,8 +30,13 @@ session = request(app + "/setup", {"token": token, "prefs": {"site_name": "Billi
                                    "user": {"email": "billing@example.org", "first_name": "Test",
                                             "last_name": "Admin", "password": secrets.token_hex(20) + "A1!"}})
 headers = {"X-Metabase-Session": session["id"]}
+def used():
+    return request(billing, headers=auth)["workspace"]["usage"]["dashboards"]
+
+
 ids = []
 for i in range(5):
+    assert used() == i, f"Expected {i} customer dashboards, found {used()}"
     ids.append(request(app + "/dashboard", {"name": f"Test {i}"}, headers)["id"])
 request(app + "/dashboard", {"name": "Should roll back"}, headers, expected=402)
 assert request(billing, headers=auth)["workspace"]["usage"]["dashboards"] == 5

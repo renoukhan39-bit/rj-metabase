@@ -38,10 +38,17 @@
   (when (enabled?)
     (authorize! "consume" {:action "ai_query"})))
 
+(defn- customer-dashboard-count []
+  ;; Sample dashboards are provisioned by Metabase itself. Root dashboards have a null collection.
+  (t2/count :model/Dashboard
+            {:where [:and [:= :archived false]
+                     [:or [:= :collection_id nil]
+                      [:not-in :collection_id {:select [:id] :from [:collection] :where [:= :is_sample true]}]]]}))
+
 (def ^:private resources
   {:model/User      ["users" #(t2/count :model/User :is_active true :id [:not= config/internal-mb-user-id])]
    :model/Database  ["databases" #(t2/count :model/Database :is_sample false :is_audit false)]
-   :model/Dashboard ["dashboards" #(t2/count :model/Dashboard :archived false)]})
+   :model/Dashboard ["dashboards" customer-dashboard-count]})
 
 (def ^:dynamic ^:private *metering* #{})
 
