@@ -1,0 +1,15 @@
+{
+  "portals": [
+    {
+      "id": "acme",
+      "name": "Acme Analytics",
+      "accent": "#275664",
+      "issuerKeyHash": "REPLACE_WITH_ISSUER_KEY_HASH",
+      "allowedOrigins": ["https://clients.example.com"],
+      "dashboards": [
+        { "id": 12, "name": "Sales overview", "lockedParams": { "customer_id": "acme" } },
+        { "id": 27, "name": "Order activity", "lockedParams": { "customer_id": "acme" } }
+      ]
+    }
+  ]
+}

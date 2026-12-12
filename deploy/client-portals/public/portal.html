@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Client portal</title>
+  <link rel="stylesheet" href="/portal.css">
+  <script type="module" src="/portal.js"></script>
+</head>
+<body>
+  <header hidden>
+    <h1 id="client"></h1>
+    <nav aria-label="Dashboards"></nav>
+  </header>
+  <main>
+    <p id="status" role="status">Loading dashboards…</p>
+    <iframe hidden title="Dashboard" referrerpolicy="no-referrer"></iframe>
+    <noscript>Enable JavaScript to view this portal.</noscript>
+  </main>
+</body>
+</html>

@@ -1,0 +1,22 @@
+services:
+  rj-metabase:
+    environment:
+      MB_ENABLE_EMBEDDING_MODULAR: "true"
+      MB_EMBEDDING_SECRET_KEY: ${MB_EMBEDDING_SECRET_KEY:?Set the Metabase embedding key}
+
+  client-portals:
+    build: ./deploy/client-portals
+    ports:
+      - "127.0.0.1:${RJ_PORTAL_PORT:-8090}:8090"
+    environment:
+      RJ_PORTAL_ORIGIN: ${RJ_PORTAL_ORIGIN:?Set the browser-visible portal origin}
+      RJ_METABASE_ORIGIN: ${RJ_METABASE_ORIGIN:?Set the browser-visible Metabase origin}
+      MB_EMBEDDING_SECRET_KEY: ${MB_EMBEDDING_SECRET_KEY:?Set the Metabase embedding key}
+    volumes:
+      - type: bind
+        source: ${RJ_PORTAL_CONFIG:?Set the path to the portal configuration}
+        target: /config/portals.json
+        read_only: true
+        bind:
+          create_host_path: false
+    restart: unless-stopped
