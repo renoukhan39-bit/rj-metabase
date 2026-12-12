@@ -6,11 +6,11 @@ import os
 from pathlib import Path
 import secrets
 import subprocess
-import sys
 import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
@@ -67,11 +67,31 @@ def provision():
                                                    "target": ["variable", ["template-tag", "customer_id"]]}]}],
         })
         dashboards.append({"id": dashboard["id"], "name": title})
-    return dashboards
+    return dashboards, admin
 
 
-def smoke(package_path):
-    dashboards = provision()
+def check_filter_revocation(launch_url, admin):
+    ticket = launch_url.split("#", 1)[1]
+    manifest = request(PORTAL + "/api/acme/dashboards", headers={"Authorization": "Bearer " + ticket})
+    endpoint = manifest["dashboards"][0]["url"].replace("/embed/", "/api/embed/")
+    published = request(endpoint)
+    url = METABASE + "/api/dashboard/" + str(published["id"])
+    dashcard = request(url, headers=admin)["dashcards"][0]
+    edit = {k: dashcard[k] for k in ("id", "card_id", "row", "col", "size_x", "size_y")}
+    edit["parameter_mappings"] = []
+    request(url, method="PUT", headers=admin, data={"dashcards": [edit]})
+    query = endpoint + "/dashcard/{id}/card/{card_id}".format(**edit)
+    for path in (endpoint, query):
+        try:
+            request(path)
+        except HTTPError as err:
+            assert err.code in (400, 403), err.code
+        else:
+            raise AssertionError("An old portal token worked without the customer filter")
+
+
+def smoke():
+    dashboards, admin = provision()
     launch_urls = {}
 
     class Host(BaseHTTPRequestHandler):
@@ -102,16 +122,18 @@ def smoke(package_path):
         config_path.write_text(json.dumps({"portals": records}))
         env = {**os.environ, "RJ_PORTAL_CONFIG": str(config_path), "RJ_PORTAL_ORIGIN": PORTAL,
                "RJ_METABASE_ORIGIN": METABASE, "HOST": "127.0.0.1", "PORT": "8090"}
-        proc = subprocess.Popen(["node", str(Path(package_path) / "server.mjs")], env=env)
+        config_path.chmod(0o644)  # The container runs as node, the host directory stays private.
+        compose = ["docker", "compose", "-f", "docker-compose.local.yml", "-f", "docker-compose.portals.yml"]
+        subprocess.run([*compose, "up", "-d", "--no-deps", "client-portals"], env=env, check=True)
         try:
             for _ in range(100):
-                if proc.poll() is not None:
-                    raise AssertionError("Portal exited on startup")
                 try:
                     with urlopen(PORTAL + "/p/acme", timeout=1):
                         break
                 except OSError:
                     time.sleep(.1)
+            else:
+                raise AssertionError("Portal did not start")
             for client, key in keys.items():
                 session = request(f"{PORTAL}/api/{client}/sessions", method="POST",
                                   headers={"Authorization": "Bearer " + key})
@@ -132,11 +154,11 @@ def smoke(package_path):
                         other = "BetaRow" if client == "acme" else "AcmeRow"
                         expect(chart.get_by_text(other, exact=True)).to_have_count(0)
                 browser.close()
+            check_filter_revocation(launch_urls["/acme"], admin)
         finally:
-            proc.terminate()
-            proc.wait(timeout=15)
+            subprocess.run([*compose, "rm", "-sf", "client-portals"], env=env, check=True)
             host.shutdown()
 
 
 if __name__ == "__main__":
-    smoke(sys.argv[1])
+    smoke()

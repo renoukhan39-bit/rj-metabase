@@ -31,6 +31,8 @@ Route the portal's HTTPS origin to port 8090 and the Metabase origin to its publ
 
 To deploy the portal separately, run `npm run build` under `deploy/client-portals` with Node 22 or later. Extract the resulting tarball and run `node package/server.mjs` with the same variables. The native service binds to `127.0.0.1:8090` by default. Set `HOST` and `PORT` for another listener.
 
+Deploy the accompanying RJ Metabase image together with this portal release. Portal tokens carry a signed `rj_portal` flag. The RJ embed endpoints require a locked parameter with the configured slug and an explicit mapping on **every** data card and additional series. Removing a mapping blocks subsequent requests even for outstanding links. Older Metabase images do not implement this check. Review the actual query and mapping target for each card before publishing. A mapped field must genuinely constrain the client rows.
+
 ## Embed from an authenticated application
 
 After authenticating the viewer, select their portal and issuer key **on your backend**. Send an empty POST to the session endpoint. For example, this server-side JavaScript issues a link for the authenticated Acme client:

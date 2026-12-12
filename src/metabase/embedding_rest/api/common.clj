@@ -369,6 +369,41 @@
     (seqable? v) (boolean (seq v))
     :else        true))
 
+(defn- portal-card-covered?
+  [{:keys [card_id series parameter_mappings]} parameter-id]
+  (every? (fn [card-id]
+            (and (pos-int? card-id)
+                 (some (fn [mapping]
+                         (and (= card-id (:card_id mapping))
+                              (= parameter-id (:parameter_id mapping))
+                              (seq (:target mapping))))
+                       parameter_mappings)))
+          (cond-> (map :id series)
+            card_id (conj card_id))))
+
+(defn check-portal-token
+  "Recheck signed client filters against the published dashboard on each request, including after edits."
+  [{:keys [rj_portal params resource] :as token}]
+  (when (true? rj_portal)
+    (let [dashboard-id (:dashboard resource)
+          {:keys [embedding_params parameters dashcards enable_embedding]}
+          (when (pos-int? dashboard-id)
+            (embedding-rest.db/portal-dashboard dashboard-id))]
+      (when-not (and enable_embedding
+                     (seq params)
+                     (some :card_id dashcards)
+                     (every? (fn [[slug value]]
+                               (let [matches (filter #(= slug (:slug %)) parameters)
+                                     param-id (:id (first matches))]
+                                 (and (sets-a-value? value)
+                                      (= "locked" (get embedding_params slug))
+                                      (= 1 (count matches))
+                                      param-id
+                                      (every? #(portal-card-covered? % param-id) dashcards))))
+                             params))
+        (throw (ex-info "Dashboard unavailable for this client." {:status-code 403})))))
+  token)
+
 (defn- signed-parameter-ids
   "The ids of the `parameters` that `token-params` sign a value for."
   [parameters token-params]
@@ -683,7 +718,7 @@
   The `:preview` key will default to `false`."
   [token searched-param-id prefix id-query-params
    & {:keys [preview] :or {preview false}}]
-  (let [unsigned-token                                 (embed/unsign token)
+  (let [unsigned-token                                 (check-portal-token (embed/unsign token))
         dashboard-id                                   (unsigned-token->dashboard-id unsigned-token)
         dashboard                                      (embedding-rest.db/dashboard dashboard-id)
         _                                              (when-not preview (check-embedding-enabled-for-dashboard dashboard))
@@ -737,7 +772,7 @@
   ([token param-key value]
    (dashboard-param-remapped-value token param-key value nil))
   ([token param-key value {:keys [preview] :or {preview false}}]
-   (let [unsigned-token             (embed/unsign token)
+   (let [unsigned-token             (check-portal-token (embed/unsign token))
          dashboard-id               (unsigned-token->dashboard-id unsigned-token)
          dashboard                  (embedding-rest.db/dashboard dashboard-id)
          _                          (when-not preview (check-embedding-enabled-for-dashboard dashboard))

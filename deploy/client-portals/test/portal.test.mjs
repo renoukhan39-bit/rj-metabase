@@ -77,7 +77,7 @@ test("issuer gets an embeddable portal, then the viewer sees exactly the assigne
     for (const [i, dashboard] of manifest.dashboards.entries()) {
       assert.equal(dashboard.name, portal.dashboards[i].name);
       assert.deepEqual(await claims(dashboard.url, env.MB_EMBEDDING_SECRET_KEY), {
-        resource: { dashboard: portal.dashboards[i].id }, params: portal.dashboards[i].lockedParams, exp: session.expires,
+        rj_portal: true, resource: { dashboard: portal.dashboards[i].id }, params: portal.dashboards[i].lockedParams, exp: session.expires,
       });
     }
   }

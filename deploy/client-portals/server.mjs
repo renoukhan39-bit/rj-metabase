@@ -30,7 +30,7 @@ function ticketExpiry(token, key, portal, now) {
 }
 
 function dashboardURL(config, dashboard, expires) {
-  const claims = { resource: { dashboard: dashboard.id }, params: dashboard.lockedParams, exp: expires };
+  const claims = { rj_portal: true, resource: { dashboard: dashboard.id }, params: dashboard.lockedParams, exp: expires };
   const payload = Buffer.from(JSON.stringify(claims)).toString("base64url");
   const data = jwtHeader + "." + payload;
   return `${config.metabaseOrigin}/embed/dashboard/${data}.${sign(config.embeddingKey, data)}`;
