@@ -70,6 +70,7 @@ const SuggestionsList = ({
               <Link
                 key={itemIndex}
                 to={item.url}
+                aria-label={item.title}
                 className={cx(CS.hoverParent, CS.hoverVisibility, S.ItemLink)}
                 onClick={() => trackSuggestedXRayClicked(suggestionKey)}
               >
