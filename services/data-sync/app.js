@@ -26,7 +26,22 @@ function element(tag, text) {
   return node;
 }
 async function list() {
-  const { items } = await api('list');
+  const { items, connectors } = await api('list');
+  const apps = find('#apps');
+  apps.replaceChildren();
+  for (const provider of connectors) {
+    const connected = items.some(item => item.kind === provider.kind);
+    const box = element('article', '');
+    box.append(element('strong', provider.name));
+    if (provider.ready) {
+      const connect = element('button', connected ? 'Refresh ' + provider.name : 'Connect ' + provider.name);
+      connect.onclick = () => run(() => api('connect', { kind: provider.kind }));
+      box.append(connect);
+    } else {
+      box.append(element('p', 'Set credentials in the workspace sync configuration.'));
+    }
+    apps.append(box);
+  }
   destination.replaceChildren(new Option('New table', ''));
   imports.replaceChildren();
   if (!items.length) imports.append(element('p', 'No tables imported yet.'));
