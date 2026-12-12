@@ -1,0 +1,21 @@
+name: Data sync
+on:
+  pull_request:
+    paths: ["services/data-sync/**", "docker-compose.data-sync.yml", ".github/workflows/ci-data-sync.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r services/data-sync/requirements.txt playwright==1.55.0
+      - run: python -B -m unittest discover -s services/data-sync -v
+      - run: docker build -t rj-data-sync:test services/data-sync
+      - run: python -B services/data-sync/browser.py
