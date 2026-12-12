@@ -16,6 +16,12 @@ const RELATED_CONTENT: Record<
   keyof RelatedDashboardXRays,
   { title: string; icon: IconName }
 > = {
+  "dashboard-packs": {
+    get title() {
+      return t`Dashboard packs`;
+    },
+    icon: "dashboard",
+  },
   compare: {
     get title() {
       return t`Compare`;
@@ -64,6 +70,7 @@ const SuggestionsList = ({
               <Link
                 key={itemIndex}
                 to={item.url}
+                aria-label={item.title}
                 className={cx(CS.hoverParent, CS.hoverVisibility, S.ItemLink)}
                 onClick={() => trackSuggestedXRayClicked(suggestionKey)}
               >

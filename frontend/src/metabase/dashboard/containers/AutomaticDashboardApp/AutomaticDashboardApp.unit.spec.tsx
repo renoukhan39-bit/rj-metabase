@@ -13,6 +13,7 @@ import {
   within,
 } from "__support__/ui";
 import { Route } from "metabase/router";
+import type { Dashboard } from "metabase-types/api";
 import {
   createMockDashboard,
   createMockDashboardQueryMetadata,
@@ -25,8 +26,7 @@ const TEST_DATABASE_WITH_ACTIONS = createMockDatabase({
   settings: { "database-enable-actions": true },
 });
 
-const setup = async () => {
-  const mockDashboard = createMockDashboard();
+const setup = async (mockDashboard: Dashboard = createMockDashboard()) => {
   const dashboardId = mockDashboard.id;
 
   setupAutoDashboardEndpoints(
@@ -59,6 +59,26 @@ const setup = async () => {
 };
 
 describe("AutomaticDashboardApp", () => {
+  it("links to each compatible dashboard pack from the table X-ray", async () => {
+    const url = "/auto/dashboard/table/1/rule/TransactionTable/RetailSales";
+    await setup(
+      createMockDashboard({
+        related: {
+          "dashboard-packs": [
+            { title: "Retail sales for Orders", description: "", url },
+          ],
+        },
+      }),
+    );
+    const sidebar = within(screen.getByRole("complementary"));
+    expect(
+      sidebar.getByRole("heading", { name: "Dashboard packs" }),
+    ).toBeVisible();
+    expect(
+      sidebar.getByRole("link", { name: "Retail sales for Orders" }),
+    ).toHaveAttribute("href", url);
+  });
+
   it("Shows 'See it' link next to Save button when dashboard is saved", async () => {
     const { dashboardId } = await setup();
     await userEvent.click(screen.getByRole("button", { name: "Save this" }));

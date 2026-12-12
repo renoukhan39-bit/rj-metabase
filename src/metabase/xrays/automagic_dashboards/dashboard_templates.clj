@@ -319,6 +319,7 @@
     [:applies_to        {:optional true} AppliesTo]
     [:transient_title   {:optional true} LocalizedString]
     [:description       {:optional true} LocalizedString]
+    [:dashboard_pack    {:optional true} :boolean]
     [:metrics           {:optional true} [:maybe [:sequential Metric]]]
     [:filters           {:optional true} [:maybe [:sequential Filter]]]
     [:groups            {:optional true} Groups]

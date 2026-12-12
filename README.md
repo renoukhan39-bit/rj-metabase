@@ -72,6 +72,18 @@ links, SSO examples, embedded assets and documentation.
 
 Take a [tour of Metabase](https://www.metabase.com/learn/metabase-basics/overview/tour-of-metabase).
 
+## Dashboard packs
+
+Open a connected table's X-ray and look for **Dashboard packs** in the sidebar.
+Select a pack to preview charts on that table, then choose **Save this** to keep
+the dashboard. **See it** opens the saved dashboard for editing or sharing.
+
+Transaction tables can offer retail sales and order operations, user tables
+can offer customer acquisition, and event tables can offer product engagement.
+The available charts depend on the table's fields. For example, the sales pack
+needs a revenue amount, and weekly active users needs an event date and a user
+foreign key.
+
 ## Supported databases
 
 - [Officially supported databases](./docs/databases/connecting.md#connecting-to-supported-databases)
