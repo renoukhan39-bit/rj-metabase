@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 DNS_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+RESTORE_NAME = re.compile(r"metabase_restore_[a-f0-9]{16}")
 
 
 def unique_keys(pairs):
@@ -20,7 +21,7 @@ def unique_keys(pairs):
 
 
 def render(inventory):
-    if not isinstance(inventory, dict) or set(inventory) != {"domain", "workspaces"}:
+    if not isinstance(inventory, dict) or set(inventory) - {"restored_databases"} != {"domain", "workspaces"}:
         raise ValueError("inventory must contain domain and workspaces")
     domain = inventory["domain"]
     if not isinstance(domain, str) or not all(DNS_LABEL.fullmatch(p) for p in domain.split(".")):
@@ -28,6 +29,11 @@ def render(inventory):
     workspaces = inventory["workspaces"]
     if not isinstance(workspaces, dict) or not workspaces:
         raise ValueError("workspaces must map at least one workspace ID to setup or live")
+    restored = inventory.get("restored_databases", {})
+    if not isinstance(restored, dict) or not restored.keys() <= workspaces.keys():
+        raise ValueError("restored_databases must map existing workspace IDs to recovery databases")
+    if any(not isinstance(name, str) or not RESTORE_NAME.fullmatch(name) for name in restored.values()):
+        raise ValueError("expected a recovery database name returned by admin.py restore")
 
     gateway = {
         "image": "caddy:2-alpine",
@@ -44,7 +50,7 @@ def render(inventory):
     }
     routes = [":80 {\n\trespond 404\n}"]
     for workspace, mode in sorted(workspaces.items()):
-        if not DNS_LABEL.fullmatch(workspace) or len("app-" + workspace) > 63:
+        if not isinstance(workspace, str) or not DNS_LABEL.fullmatch(workspace) or len("app-" + workspace) > 63:
             raise ValueError(f"invalid workspace ID: {workspace!r} (use a DNS label of at most 59 characters)")
         if mode not in ("setup", "live"):
             raise ValueError(f"{workspace}: expected setup or live")
@@ -83,7 +89,7 @@ def render(inventory):
             "depends_on": {database: {"condition": "service_healthy"}},
             "environment": {
                 "MB_DB_TYPE": "postgres", "MB_DB_HOST": database, "MB_DB_PORT": "5432",
-                "MB_DB_DBNAME": "metabase", "MB_DB_USER": "metabase", "MB_DB_PASS": password,
+                "MB_DB_DBNAME": restored.get(workspace, "metabase"), "MB_DB_USER": "metabase", "MB_DB_PASS": password,
                 "MB_ENCRYPTION_SECRET_KEY": key, "MB_SITE_URL": f"https://{host}",
                 "MB_JETTY_HOST": "0.0.0.0", "MB_JETTY_PORT": "8080",
                 "MB_ANON_TRACKING_ENABLED": "false", "MB_CHECK_FOR_UPDATES": "false",
