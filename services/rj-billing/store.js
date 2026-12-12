@@ -53,7 +53,7 @@ class WorkspaceStore {
   }
 
   // Synchronous read/check/commit, with no await between the check and the debit.
-  apply(id, operation, { action, metric, amount = 1, before, after }) {
+  apply(id, operation, { action, metric, amount = 1, before, after }, { live = false, capacity } = {}) {
     const ws = this.getWorkspace(id);
     if (!ws) throw Object.assign(new Error('Workspace not found'), { status: 404 });
     if (operation === 'observe') {
@@ -61,12 +61,13 @@ class WorkspaceStore {
         throw invalid('Invalid observed usage');
       const result = checkQuota({ ...ws, usage: { ...ws.usage, [metric]: before } }, metrics[metric], Math.max(0, after - before));
       if (after <= before) result.allowed = true; // A downgrade must never prevent deletion.
-      this.commit({ ...ws, usage: { ...ws.usage, [metric]: result.allowed ? after : before } });
+      // An app DB transaction may still roll back. Only standalone workspaces own these counters.
+      if (!live) this.commit({ ...ws, usage: { ...ws.usage, [metric]: result.allowed ? after : before } });
       return { allowed: result.allowed };
     }
     if (!Object.hasOwn(ACTION_TO_CHECK, action) || !Number.isSafeInteger(amount) || amount < 1)
       throw invalid('Invalid quota request');
-    const result = checkQuota(ws, action, amount);
+    const result = checkQuota(capacity ? { ...ws, usage: { ...ws.usage, ...capacity } } : ws, action, amount);
     if (operation === 'consume') {
       if (action !== 'ai_query') throw invalid('Resource counters come from the application database');
       if (result.allowed) {

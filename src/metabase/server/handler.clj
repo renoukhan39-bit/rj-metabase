@@ -90,6 +90,7 @@
   [{:keys [cors] :as options}]
   ;; ▼▼▼ The returned `handlers` will see the requests in order from BOTTOM-TO-TOP, but the middleware is CONSTRUCTED/WRAPPED from TOP-TO-BOTTOM. ▼▼▼
   (->> [        ;; Inside of the middleware onion
+        #'billing/wrap-usage                          ; service-authenticated instance usage
         #'mw.preview/forget-embedding-client         ; logs the rows of a preview's reads with no embedding client
         ;; the two preview refusals are inside the exception handlers so a refusal is formatted like any API error
         #'mw.preview/refuse-unless-reading           ; 403 `preview-read-only` for a preview's request that isn't a read
@@ -197,7 +198,6 @@
   Pass `options` as a var to have the dev handler rebuild when it is redefined."
   [server-routes :- ::api.macros/handler
    options       :- OptionsOrVar]
-  (billing/install!)
   (if config/is-dev?
     (dev-handler server-routes options)
     (apply-middleware server-routes (current-options options))))

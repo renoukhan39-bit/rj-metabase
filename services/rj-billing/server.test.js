@@ -20,18 +20,24 @@ const url = '/api/workspaces/acme';
 const now = Math.floor(Date.now() / 1000);
 const sign = (secret, value) => crypto.createHmac('sha256', secret).update(value).digest('hex');
 
-async function server(t) {
+async function server(t, { live = true, usage } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'billing-'));
   const file = path.join(dir, 'state.json');
   const store = new WorkspaceStore(file);
   const calls = [];
   const send = async (url, options) => {
+    if (url === 'http://app:8080/api/rj-billing/usage') {
+      assert.deepEqual(options.headers, key);
+      assert.equal(options.redirect, 'error');
+      assert.ok(options.signal);
+      return usage();
+    }
     if (url === 'http://app:8080/api/user/current')
       return Response.json({ is_superuser: options.headers.cookie === 'admin=yes' });
     calls.push({ url, ...options });
     return Response.json({ url: 'https://checkout.stripe.com/x', short_url: 'https://rzp.io/y' });
   };
-  const srv = createApp({ store, config, send });
+  const srv = createApp({ store, config: live ? config : { ...config, metabase: undefined }, send });
   await new Promise(resolve => srv.listen(0, '127.0.0.1', resolve));
   t.after(() => { srv.close(); fs.rmSync(dir, { recursive: true, force: true }); });
   async function call(endpoint, body, headers = key) {
@@ -56,7 +62,7 @@ test('public plans, protected management, no self-upgrade or usage reset', async
 });
 
 test('an observed batch over the limit is rejected, deletion restores capacity', async t => {
-  const { call } = await server(t);
+  const { call } = await server(t, { live: false });
   for (const [metric, max] of [['databases', 1], ['users', 3], ['dashboards', 5]]) {
     const observe = (before, after) => call(url + '/observe', { metric, before, after });
     assert.equal((await observe(0, max)).status, 200);
@@ -65,6 +71,53 @@ test('an observed batch over the limit is rejected, deletion restores capacity',
     assert.equal((await observe(max, max - 1)).status, 200);
     assert.equal((await observe(max - 1, max)).status, 200);
   }
+});
+
+test('existing data, committed writes and outer rollbacks always use the application counts', async t => {
+  const usage = { users: 3, databases: 1, dashboards: 4, aiQueriesThisMonth: 999 };
+  const { call, store } = await server(t, { usage: () => Response.json({ workspaceId: 'acme', usage }) });
+  const quota = action => call(url + '/check-quota', { action });
+  assert.equal((await quota('add_user')).status, 402);
+  assert.equal((await quota('add_database')).status, 402);
+  assert.equal((await quota('create_dashboard')).status, 200);
+  assert.equal((await call(url + '/observe', { metric: 'dashboards', before: 4, after: 5 })).status, 200);
+  assert.equal((await call(url + '/consume', { action: 'ai_query' })).status, 200);
+  // A successful authorization followed by an outer rollback must leave four dashboards.
+  assert.deepEqual((await call(url)).data.workspace.usage, { ...usage, aiQueriesThisMonth: 1 });
+  assert.equal(store.getWorkspace('acme').usage.dashboards, 0);
+  usage.dashboards = 5;
+  assert.equal((await quota('create_dashboard')).status, 402);
+  assert.equal((await call('/api/workspaces')).data.workspaces[0].usage.dashboards, 5);
+  usage.dashboards = 3;
+  assert.equal((await quota('create_dashboard')).data.current, 3);
+});
+
+test('unavailable, invalid and mismatched usage cannot grant capacity or affect other workspaces', async t => {
+  let response;
+  const { call } = await server(t, { usage: () => response() });
+  await call('/api/workspaces', { id: 'other', name: 'Other', ownerEmail: 'admin@example.org' });
+  const usage = { users: 1, databases: 1, dashboards: 1 };
+  for (response of [() => Response.json({ workspaceId: 'other', usage }),
+    () => Response.json({ workspaceId: 'acme', usage: { ...usage, users: -1 } }),
+    () => new Response('not json'), () => new Response('', { status: 401 }),
+    () => { throw new Error('timeout'); }]) {
+    assert.equal((await call(url)).status, 503);
+    assert.equal((await call(url + '/check-quota', { action: 'add_user' })).status, 503);
+  }
+  assert.equal((await call('/api/workspaces/other')).data.workspace.usage.users, 0);
+  assert.equal((await call(url + '/check-quota', { action: 'ai_query' })).status, 200);
+  assert.equal((await call(url + '/observe', { metric: 'users', before: 3, after: 4 })).status, 402);
+});
+
+test('a concurrent credit debit cannot be lost while reading live capacity', async t => {
+  const started = Promise.withResolvers();
+  const pending = Promise.withResolvers();
+  const { call } = await server(t, { usage: () => { started.resolve(); return pending.promise; } });
+  const read = call(url);
+  await started.promise;
+  assert.equal((await call(url + '/consume', { action: 'ai_query' })).status, 200);
+  pending.resolve(Response.json({ workspaceId: 'acme', usage: { users: 2, dashboards: 1, databases: 0 } }));
+  assert.equal((await read).data.workspace.usage.aiQueriesThisMonth, 1);
 });
 
 test('only one concurrent final prompt succeeds, credits survive restart and reset at UTC month change', async t => {

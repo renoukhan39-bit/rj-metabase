@@ -1778,6 +1778,7 @@
               query-processor
               request
               revisions
+              rj-billing
               search
               search.entity-retrieval
               serialization
@@ -2742,6 +2743,12 @@
    :api  #{metabase.revisions.schema}
    :uses #{lib.schema util}}
 
+  rj-billing
+  {:team "Billing"
+   :api  #{metabase.rj-billing.core}
+   :uses #{app-db core.initialization-status util.config}
+   :model-imports #{:model/Dashboard :model/Database :model/User}}
+
   run-tracking
   {:team "Gadget"
    :api  #{metabase.run-tracking.core}
@@ -2968,6 +2975,7 @@
            remote-sync
            request
            request.schema
+           rj-billing
            session
            settings
            system

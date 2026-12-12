@@ -19,6 +19,7 @@ class Integration(unittest.TestCase):
         routes = result["configs"][active]["content"]
         self.assertNotIn("first", routes)
         self.assertNotIn("/api/workspaces", routes)
+        self.assertIn("respond /api/rj-billing/usage 404", routes)
         self.assertIn("portal.beta.example.org", routes)
         self.assertNotIn("job-beta", routes)
         self.assertNotIn("ask-first", services)

@@ -3,7 +3,7 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
-const { listPlans, getPlan } = require('./plans');
+const { listPlans, getPlan, ACTION_TO_CHECK } = require('./plans');
 const { WorkspaceStore } = require('./store');
 const { equal, verifyStripeSignature, verifyRazorpaySignature, handleEvent } = require('./webhooks');
 const { configuration, checkout, isAdmin } = require('./checkout');
@@ -36,13 +36,41 @@ function renderPricingHtml() {
       return `<div class="card"><h2>${p.name}</h2><p class="price">$${p.priceUsdMonthly}/mo <span>(₹${p.priceInrMonthly}/mo)</span></p><ul><li>${users}</li><li>${dbs}</li><li>${dashes}</li><li>${ai}</li></ul>${p.id === 'free' ? '' : ['stripe', 'razorpay'].map(provider => `<button data-plan="${p.id}" data-provider="${provider}">Subscribe via ${provider === 'stripe' ? 'Stripe' : 'Razorpay'}</button>`).join(' ')}</div>`;
     })
     .join('\n');
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8" /><title>RJ Metabase Plans &amp; Pricing</title><style>button{cursor:pointer;padding:.6rem;border:0;color:white;background:#245564;border-radius:.4rem;margin-top:.4rem}body{font-family:system-ui,sans-serif;margin:2rem auto;max-width:960px;padding:0 1rem;color:#111827}h1{text-align:center}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:1.25rem;margin-top:2rem}.card{border:1px solid #d1d5db;border-radius:12px;padding:1.5rem;background:#fff}.price{font-size:1.5rem;font-weight:700;margin:.5rem 0 1rem}.price span{font-size:.9rem;font-weight:400;color:#6b7280}ul{padding-left:1.2rem;line-height:1.7}</style></head><body><h1>RJ Metabase Subscription Plans</h1><div class="grid">${cards}</div><p role="status">Sign in as a workspace administrator to subscribe.</p><script src="/pricing.js"></script></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>RJ Metabase Plans &amp; Pricing</title><style>button{cursor:pointer;padding:.6rem;border:0;color:white;background:#245564;border-radius:.4rem;margin-top:.4rem}body{font-family:system-ui,sans-serif;margin:2rem auto;max-width:960px;padding:0 1rem;color:#111827}h1{text-align:center}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:1.25rem;margin-top:2rem}.card{border:1px solid #d1d5db;border-radius:12px;padding:1.5rem;background:#fff}.price{font-size:1.5rem;font-weight:700;margin:.5rem 0 1rem}.price span{font-size:.9rem;font-weight:400;color:#6b7280}ul{padding-left:1.2rem;line-height:1.7}</style></head><body><h1>RJ Metabase Subscription Plans</h1><div class="grid">${cards}</div><p role="status">Sign in as a workspace administrator to subscribe.</p><script src="/pricing.js"></script></body></html>`;
 }
 
 function createApp({ storePath, store = new WorkspaceStore(storePath), config = configuration(process.env), send = fetch } = {}) {
   const { workspace, owner, serviceKey } = config;
   if (workspace && !store.getWorkspace(workspace))
     store.createWorkspace({ id: workspace, name: workspace, ownerEmail: owner });
+
+  const isLive = id => Boolean(config.metabase && id === workspace);
+
+  async function readCapacity(id) {
+    if (!isLive(id)) return;
+    try {
+      const response = await send(config.metabase + '/api/rj-billing/usage', {
+        headers: { Authorization: 'Bearer ' + serviceKey }, redirect: 'error', signal: AbortSignal.timeout(5000),
+      });
+      if (response.ok) {
+        const data = await response.json();
+        const { users, databases, dashboards } = data.usage;
+        if (data.workspaceId === id && [users, databases, dashboards].every(n => Number.isSafeInteger(n) && n >= 0))
+          return { users, databases, dashboards };
+      }
+    } catch {
+      // Never substitute stale capacity for a failed or malformed response.
+    }
+    throw Object.assign(new Error('Workspace usage unavailable'), { status: 503 });
+  }
+
+  async function readWorkspace(id) {
+    const capacity = await readCapacity(id);
+    // Another request can debit AI or update the subscription while the application responds.
+    const ws = store.getWorkspace(id);
+    return capacity ? { ...ws, usage: { ...ws.usage, ...capacity } } : ws;
+  }
+
   return http.createServer(async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'");
@@ -79,18 +107,24 @@ function createApp({ storePath, store = new WorkspaceStore(storePath), config = 
       if (!trusted) return json(401, { error: 'Service authentication required' });
       if (pathname === '/api/workspaces') {
         if (post) return json(201, { workspace: store.createWorkspace(JSON.parse(await readBody(req))) });
-        if (req.method === 'GET') return json(200, { workspaces: Object.keys(store.state.workspaces).map(id => store.getWorkspace(id)) });
+        if (req.method === 'GET') return json(200, { workspaces: await Promise.all(Object.keys(store.state.workspaces).map(readWorkspace)) });
       }
       const match = /^\/api\/workspaces\/([\w-]+)(?:\/(observe|consume|check-quota|checkout))?$/.exec(pathname);
       if (match) {
         const [, id, operation] = match;
-        const ws = store.getWorkspace(id);
-        if (!ws) return json(404, { error: 'Workspace not found' });
-        if (!operation && req.method === 'GET') return json(200, { workspace: ws, plan: getPlan(ws.planId) });
+        if (!store.getWorkspace(id)) return json(404, { error: 'Workspace not found' });
+        if (!operation && req.method === 'GET') {
+          const ws = await readWorkspace(id);
+          return json(200, { workspace: ws, plan: getPlan(ws.planId) });
+        }
         if (post && operation) {
           const body = JSON.parse(await readBody(req));
           if (operation === 'checkout') return json(200, await checkout(store, config, id, body, send));
-          const result = store.apply(id, operation, body);
+          // Never call back into Metabase from observe. It holds the transaction's DB lock.
+          const rule = ACTION_TO_CHECK[body.action];
+          const capacity = operation === 'check-quota' && rule?.type === 'limit' && rule.metric !== 'aiQueriesThisMonth'
+            ? await readCapacity(id) : undefined;
+          const result = store.apply(id, operation, body, { live: isLive(id), capacity });
           return json(result.allowed ? 200 : 402, result);
         }
       }

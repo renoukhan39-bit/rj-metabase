@@ -53,7 +53,8 @@ def attach(project, extras=()):
         service["environment"].update(auth)
         if not live:
             continue
-        rules = ["@billing path /pricing /pricing.js /api/checkout /api/webhooks/stripe /api/webhooks/razorpay",
+        rules = ["respond /api/rj-billing/usage 404",
+                 "@billing path /pricing /pricing.js /api/checkout /api/webhooks/stripe /api/webhooks/razorpay",
                  f"reverse_proxy @billing {billing}:8090"]
         if "ask" in extras:
             ask = add("ask", "./services/ask-ai", {**auth, "RJ_AI_ORIGIN": origin, "RJ_METABASE_URL": app_url},

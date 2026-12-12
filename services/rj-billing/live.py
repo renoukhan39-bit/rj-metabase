@@ -3,6 +3,7 @@ import json
 import os
 import re
 import secrets
+from concurrent.futures import ThreadPoolExecutor
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -27,7 +28,7 @@ def explain_failure(req, err):
                     print(field, re.sub(r"[A-Za-z0-9_-]{28,}", "[redacted]", line), flush=True)
 
 
-def request(url, data=None, headers=None, method=None, expected=None):
+def request(url, data=None, headers=None, method=None, expected=None, may_refuse=False):
     req = Request(url, data=json.dumps(data).encode() if data is not None else None,
                   headers={"Content-Type": "application/json", **(headers or {})}, method=method)
     try:
@@ -36,6 +37,8 @@ def request(url, data=None, headers=None, method=None, expected=None):
             body = response.read()
             return json.loads(body) if body else None
     except HTTPError as err:
+        if may_refuse and err.code == 402:
+            return None
         if expected != err.code:
             explain_failure(req, err)
             raise
@@ -48,6 +51,12 @@ session = request(app + "/setup", {"token": token, "prefs": {"site_name": "Billi
                                    "user": {"email": "billing@example.org", "first_name": "Test",
                                             "last_name": "Admin", "password": secrets.token_hex(20) + "A1!"}})
 headers = {"X-Metabase-Session": session["id"]}
+private = app + "/rj-billing/usage"
+request(private, expected=401)
+request(private, headers=headers, expected=401)
+request(private, headers={"Authorization": "Bearer " + secrets.token_hex(32)}, expected=401)
+assert request(private, headers=auth) == {
+    "workspaceId": "smoke", "usage": {"users": 1, "databases": 0, "dashboards": 0}}
 
 
 def used():
@@ -60,13 +69,26 @@ for i in range(5):
     print(f"Creating permitted dashboard {i + 1}/5", flush=True)
     ids.append(request(app + "/dashboard", {"name": f"Test {i}"}, headers)["id"])
 request(app + "/dashboard", {"name": "Should roll back"}, headers, expected=402)
+request(app + f"/dashboard/{ids[1]}/copy", {"name": "Refused copy"}, headers, expected=402)
 assert used() == 5
 dashboards = request(app + "/dashboard", headers=headers)
-assert not any(d["name"] == "Should roll back" for d in dashboards)
+assert not any(d["name"] in {"Should roll back", "Refused copy"} for d in dashboards)
 assert set(ids) <= {d["id"] for d in dashboards}
 request(app + "/dashboard/" + str(ids[0]), {"archived": True}, headers, method="PUT")
 assert used() == 4
-request(app + "/dashboard", {"name": "Replacement"}, headers)
+
+
+def replace(name):
+    return request(app + "/dashboard", {"name": name}, headers, may_refuse=True)
+
+
+with ThreadPoolExecutor(max_workers=2) as pool:
+    replacements = list(pool.map(replace, ["Replacement A", "Replacement B"]))
+assert sum(bool(item and item.get("id")) for item in replacements) == 1
+assert used() == 5
+request(app + f"/dashboard/{ids[0]}", {"archived": False}, headers, method="PUT", expected=402)
+assert request(app + f"/dashboard/{ids[0]}", headers=headers)["archived"]
+assert request(billing + "/check-quota", {"action": "create_dashboard"}, auth, expected=402) is None
 request(billing + "/consume", {"action": "ai_query", "amount": 20}, auth)
 request(billing + "/consume", {"action": "ai_query"}, auth, expected=402)
 
