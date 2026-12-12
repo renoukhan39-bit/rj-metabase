@@ -15,6 +15,10 @@ def fixture(env, start):
         return [b'{"is_superuser":true}']
     assert env["PATH_INFO"] == "/api/upload/csv" and env["HTTP_X_API_KEY"] == "test"
     body = env["wsgi.input"].read(int(env["CONTENT_LENGTH"]))
+    if b'filename="Stripe_charges.csv"' in body:
+        assert b"ch_test" in body
+        start("200 OK", [("Content-Type", "application/json"), ("metabase-table-id", "10")])
+        return [b"8"]
     assert b'filename="sales.csv"' in body and b"total\r\n42" in body
     start("200 OK", [("Content-Type", "application/json"), ("metabase-table-id", "9")])
     return [b"7"]
@@ -24,6 +28,10 @@ with tempfile.TemporaryDirectory() as tmp, make_server("127.0.0.1", 0, fixture) 
     origin = f"http://127.0.0.1:{app.server_port}"
     os.environ.update(SYNC_ORIGIN=origin, MB_URL=f"http://127.0.0.1:{mb.server_port}", MB_API_KEY="test",
                       STATE_PATH=str(Path(tmp) / "state.db"))
+    os.environ["STRIPE_READ_KEY"] = "test"
+    worker.business.request = lambda *args: {"has_more": False, "data": [
+        {"id": "ch_test", "created": 1770000000, "status": "succeeded", "currency": "usd",
+         "amount": 1200, "amount_refunded": 0}]}
     for server in (mb, app):
         threading.Thread(target=server.serve_forever, daemon=True).start()
     with sync_playwright() as pw:
@@ -40,6 +48,9 @@ with tempfile.TemporaryDirectory() as tmp, make_server("127.0.0.1", 0, fixture) 
         page.locator(".drop").dispatch_event("drop", {"dataTransfer": transfer})
         page.get_by_role("button", name="Upload file").click()
         expect(page.get_by_text("Model #7", exact=False)).to_be_visible()
+        page.get_by_role("button", name="Connect Stripe charges").click()
+        expect(page.get_by_text("Model #8", exact=False)).to_be_visible()
+        expect(page.get_by_role("button", name="Refresh Stripe charges")).to_be_visible()
         browser.close()
     for server in (mb, app):
         server.shutdown()

@@ -9,6 +9,7 @@ from urllib.error import HTTPError
 from urllib.parse import parse_qs
 from wsgiref.simple_server import make_server, WSGIRequestHandler
 
+import business
 from sources import LIMIT, Invalid, csv_data, fetch, file_rows, get_rows, sheet_source, upload
 
 
@@ -50,7 +51,9 @@ def refresh(db, row):
     source = json.loads(row["source"])
     if source["kind"] == "file":
         raise Invalid("Drop a new file to replace this import.")
-    return save(db, row["name"], source, get_rows(source, os.environ), row["interval"], row)
+    rows = (get_rows(source, os.environ) if source["kind"] == "sheets"
+            else business.rows(source["kind"], os.environ))
+    return save(db, row["name"], source, rows, row["interval"], row)
 
 
 def scheduled(db):
@@ -70,7 +73,9 @@ def dispatch(db, path, query, content):
             item = {key: row[key] for key in ("id", "name", "total", "updated", "model", "interval", "error")}
             item["kind"] = json.loads(row["source"])["kind"]
             items.append(item)
-        return {"items": items}
+        connectors = [{"kind": kind, "name": title, "ready": business.ready(kind, os.environ)}
+                      for kind, (title, _) in business.PROVIDERS.items()]
+        return {"items": items, "connectors": connectors}
     if path == "/data-sync/api/file":
         existing = read(db, query["id"]) if query.get("id") else None
         if existing and json.loads(existing["source"])["kind"] != "file":
@@ -78,6 +83,14 @@ def dispatch(db, path, query, content):
         name = existing["name"] if existing else query["name"]
         return save(db, name, {"kind": "file"}, file_rows(query["ext"], content), 0, existing)
     data = json.loads(content)
+    if path == "/data-sync/api/connect":
+        kind = data["kind"]
+        if not business.ready(kind, os.environ):
+            raise Invalid("Configure this connector first.")
+        for existing in db.execute("SELECT * FROM imports"):
+            if json.loads(existing["source"])["kind"] == kind:
+                return refresh(db, existing)
+        return save(db, business.PROVIDERS[kind][0], {"kind": kind}, business.rows(kind, os.environ), 86400)
     if path == "/data-sync/api/sheets":
         source = sheet_source(data)
         return save(db, data["name"], source, get_rows(source, os.environ), data["interval"])
