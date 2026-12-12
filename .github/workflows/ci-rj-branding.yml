@@ -38,8 +38,9 @@ jobs:
           docker run --rm --entrypoint bash rj-branding:build -c \
             'bun run test-unit-agent ClientBrandingSettingsPage.unit.spec read-brand-logo.unit.spec use-help-link.unit.spec SiteUrlWidget.unit.spec selectors/selectors.unit.spec --runInBand'
       - name: Check frontend types
-        run: docker run --rm --entrypoint bash rj-branding:build -c 'bun run type-check-pure'
+        run: docker run --rm --entrypoint bash rj-branding:build -c 'bun run type-check'
       - name: Run focused appearance tests
+        if: success() || failure()
         run: |
           docker run --rm --entrypoint bash \
             -v "$PWD/test:/app/test:ro" -v "$PWD/test_config:/app/test_config:ro" \

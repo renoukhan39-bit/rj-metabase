@@ -24,28 +24,6 @@ On Windows, use Docker Desktop with the WSL 2 backend and enable integration
 for your Linux distribution. Clone and run Compose in the distribution's Linux
 filesystem, then open the same localhost address from Windows.
 
-### Client branding and custom domains
-
-Open **Admin → Settings → Client branding** to change the product name, upload a
-PNG logo, and choose the interface and chart colors. Removing the uploaded
-logo restores the RJ mark.
-
-For a public hostname, first finish initial admin setup at the loopback address
-above. Point the hostname's DNS records at the server and allow inbound TCP
-ports 80 and 443. With Docker Compose v2.23.1 or later, start the HTTPS gateway:
-
-```sh
-export RJ_PUBLIC_DOMAIN=analytics.example.com
-docker compose -f docker-compose.local.yml -f docker-compose.domain.yml up -d
-```
-
-Open the new HTTPS address and set **Custom domain → Site URL** on the branding
-page to that address. The application uses it to generate links and redirects.
-For a later domain change, update DNS and `RJ_PUBLIC_DOMAIN`, recreate the gateway
-with `docker compose -f docker-compose.local.yml -f docker-compose.domain.yml up -d --force-recreate gateway`,
-verify HTTPS, then update the Site URL. Deployments with an existing reverse proxy
-can configure the hostname there and use the same Site URL setting.
-
 ### Native development
 
 Use Temurin JDK 25.0.3+9, Clojure CLI 1.12.7.1681, Node.js 22.23.4, Bun 1.3.14,
@@ -68,6 +46,30 @@ curl -fsS http://localhost:8080/api/session/properties
 The build uses local source for the seven vendored libraries. Maven and npm
 packages, translations and other build tooling are downloaded from their
 configured registries or upstream release hosts.
+
+### Client branding and custom domains
+
+Open **Admin → Settings → Client branding** to change the product name, upload a
+PNG logo, and choose the interface and chart colors. Removing the uploaded
+logo restores the RJ mark.
+
+For a public hostname, first finish initial admin setup at the loopback address
+above. Point the hostname's DNS records at the server and allow inbound TCP
+ports 80 and 443. With Docker Compose v2.23.1 or later, start the HTTPS gateway:
+
+```sh
+export RJ_PUBLIC_DOMAIN=analytics.example.com
+docker compose -f docker-compose.local.yml -f docker-compose.domain.yml up -d
+```
+
+Open the new HTTPS address and set **Custom domain → Site URL** on the branding
+page to that address. The application uses it to generate links and redirects.
+For a later domain change, update DNS and `RJ_PUBLIC_DOMAIN`, recreate the gateway
+with `docker compose -f docker-compose.local.yml -f docker-compose.domain.yml up -d --force-recreate gateway`,
+verify HTTPS, then update the Site URL. Deployments with an existing reverse proxy
+can configure the hostname there and use the same Site URL setting.
+
+For the multi-workspace deployment, configure the hostname in the workspace inventory. Its gateway owns ports 80 and 443 and sets the canonical URL for each instance. Use one HTTPS gateway per host.
 
 ### Network behavior
 

@@ -35,7 +35,7 @@ export const DefaultLogoIcon = ({ height = 32, width }: LogoIconProps) => (
 export function LogoIcon(props: LogoIconProps) {
   const clientLogo = useSetting("rj-brand-logo");
   const applicationName = useSelector(getApplicationName);
-  const [Component] = PLUGIN_LOGO_ICON_COMPONENTS;
+  const [Component = DefaultLogoIcon] = PLUGIN_LOGO_ICON_COMPONENTS;
 
   if (clientLogo) {
     return (
@@ -50,5 +50,5 @@ export function LogoIcon(props: LogoIconProps) {
     );
   }
 
-  return Component ? <Component {...props} /> : <DefaultLogoIcon {...props} />;
+  return <Component {...props} />;
 }

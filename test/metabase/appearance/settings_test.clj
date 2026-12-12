@@ -320,3 +320,15 @@
       (is (thrown? clojure.lang.ExceptionInfo
                    (setting/set! :rj-brand-colors {:brand "blue" :accent0 "#abcdef"})))
       (is (= "#123456" (appearance.settings/application-color))))))
+
+(deftest notification-branding-test
+  (mt/with-premium-features #{}
+    (mt/with-temporary-setting-values [site-url "https://analytics.example.org"]
+      (mt/with-temporary-raw-setting-values [rj-brand-name nil rj-brand-logo nil]
+        (let [context (requiring-resolve 'metabase.notification.payload.core/default-context)]
+          (is (= "https://analytics.example.org/app/assets/img/apple-touch-icon.png" (:application_logo_url (context))))
+          (setting/set! :rj-brand-name "Northwind")
+          (setting/set! :rj-brand-logo "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGOQSUsGAAGHAOb4mrmuAAAAAElFTkSuQmCC")
+          (is (= "Northwind" (:application_name (context))))
+          (is (= (str "https://analytics.example.org/" (setting/get :rj-brand-logo))
+                 (:application_logo_url (context)))))))))

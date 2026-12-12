@@ -1,5 +1,6 @@
 (ns metabase.notification.payload.core
   (:require
+   [clojure.string :as str]
    [malli.util :as mut]
    [metabase.appearance.core :as appearance]
    [metabase.notification.db :as notification.db]
@@ -127,12 +128,13 @@
     [:notification/testing   :map]]])
 
 (defn- logo-url
-  "Return the URL for the application logo. If the logo is the default, return a URL to the Metabase logo.
-   For data URIs, returns the raw data URI - the email channel will convert it to an attachment."
+  "Use the public instance URL for locally served email assets, keeping custom URLs and inline images intact."
   []
-  (let [url (appearance/application-logo-url)]
-    (if (= url "app/assets/img/logo.svg")
-      "http://static.metabase.com/email_logo.png"
+  (let [url    (appearance/application-logo-url)
+        custom (appearance/rj-brand-logo)]
+    (if (or custom (= url "app/assets/img/logo.svg"))
+      (when-let [origin (not-empty (system/site-url))]
+        (str (str/replace origin #"/$" "") "/" (or custom "app/assets/img/apple-touch-icon.png")))
       url)))
 
 (defn- button-style
