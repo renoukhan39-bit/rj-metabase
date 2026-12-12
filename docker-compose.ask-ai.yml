@@ -1,0 +1,15 @@
+services:
+  ask-ai:
+    build: ./services/ask-ai
+    ports:
+      - "127.0.0.1:8092:8092"
+    environment:
+      RJ_METABASE_URL: http://rj-metabase:8080
+      RJ_BILLING_URL: http://rj-billing:8090
+      RJ_AI_ORIGIN: ${RJ_AI_ORIGIN:-http://127.0.0.1:8092}
+      RJ_AI_CARDS: ${RJ_AI_CARDS:?Set comma-separated question IDs}
+      RJ_WORKSPACE_ID: ${RJ_WORKSPACE_ID:?Set workspace slug}
+      RJ_BILLING_KEY: ${RJ_BILLING_KEY:?Set the private billing key}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:?Set an OpenAI project key}
+      RJ_AI_MODEL: ${RJ_AI_MODEL:-gpt-4.1-mini}
+    restart: unless-stopped
