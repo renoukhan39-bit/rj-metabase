@@ -24,18 +24,6 @@ On Windows, use Docker Desktop with the WSL 2 backend and enable integration
 for your Linux distribution. Clone and run Compose in the distribution's Linux
 filesystem, then open the same localhost address from Windows.
 
-### Dashboard packs
-
-Open a connected table's X-ray and look for **Dashboard packs** in the sidebar.
-Select a pack to preview charts on that table, then choose **Save this** to keep
-the dashboard. **See it** opens the saved dashboard for editing or sharing.
-
-Transaction tables can offer retail sales and order operations, user tables
-can offer customer acquisition, and event tables can offer product engagement.
-The available charts depend on the table's fields. For example, the sales pack
-needs a revenue amount, and weekly active users needs an event date and a user
-foreign key.
-
 ### Native development
 
 Use Temurin JDK 25.0.3+9, Clojure CLI 1.12.7.1681, Node.js 22.23.4, Bun 1.3.14,
@@ -83,6 +71,18 @@ links, SSO examples, embedded assets and documentation.
 - Dark mode, content translations, and way more stuff than we can list here.
 
 Take a [tour of Metabase](https://www.metabase.com/learn/metabase-basics/overview/tour-of-metabase).
+
+## Dashboard packs
+
+Open a connected table's X-ray and look for **Dashboard packs** in the sidebar.
+Select a pack to preview charts on that table, then choose **Save this** to keep
+the dashboard. **See it** opens the saved dashboard for editing or sharing.
+
+Transaction tables can offer retail sales and order operations, user tables
+can offer customer acquisition, and event tables can offer product engagement.
+The available charts depend on the table's fields. For example, the sales pack
+needs a revenue amount, and weekly active users needs an event date and a user
+foreign key.
 
 ## Supported databases
 

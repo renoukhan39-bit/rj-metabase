@@ -166,8 +166,12 @@
                 (doseq [{:keys [name dataset_query]} cards]
                   (testing name
                     (is (= "completed" (:status (mt/user-http-request :crowberto :post 202 "dataset" dataset_query))))))
-                (when (= title "Retail sales for Orders")
-                  (verify-saved-pack! preview))))))))))
+                (verify-saved-pack! preview)))))))))
+
+(deftest dashboard-pack-permissions-test
+  (mt/dataset test-data
+    ;; api-call! checks the same URL with full access and with data permissions revoked.
+    (is (some? (api-call! "table/%s/rule/TransactionTable/RetailSales" [(mt/id :orders)])))))
 
 (deftest unavailable-dashboard-pack-test
   (mt/dataset test-data
