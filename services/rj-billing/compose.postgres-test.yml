@@ -1,0 +1,29 @@
+# Disposable CI override. Reuse the images built by the billing-test Compose project.
+services:
+  app-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: metabase
+      POSTGRES_USER: metabase
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Missing test password}
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "metabase", "-d", "metabase"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  rj-metabase:
+    depends_on:
+      app-db:
+        condition: service_healthy
+    environment:
+      MB_DB_TYPE: postgres
+      MB_DB_HOST: app-db
+      MB_DB_PORT: "5432"
+      MB_DB_DBNAME: metabase
+      MB_DB_USER: metabase
+      MB_DB_PASS: ${POSTGRES_PASSWORD:?Missing test password}
+      RJ_BILLING_URL: ${TEST_BILLING_URL:-}
+
+  rj-billing:
+    image: billing-test-rj-billing

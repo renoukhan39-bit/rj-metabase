@@ -6,6 +6,7 @@
    [metabase.config.core :as config]
    [metabase.embedding.sdk-react-18 :as embedding.sdk-react-18]
    [metabase.metabot.agent-api.usage :as agent-api.usage]
+   [metabase.rj-billing.core :as billing]
    [metabase.server.middleware.auth :as mw.auth]
    [metabase.server.middleware.body-limit :as mw.body-limit]
    [metabase.server.middleware.browser-cookie :as mw.browser-cookie]
@@ -89,6 +90,7 @@
   [{:keys [cors] :as options}]
   ;; ▼▼▼ The returned `handlers` will see the requests in order from BOTTOM-TO-TOP, but the middleware is CONSTRUCTED/WRAPPED from TOP-TO-BOTTOM. ▼▼▼
   (->> [        ;; Inside of the middleware onion
+        #'billing/wrap-usage                          ; service-authenticated instance usage
         #'mw.preview/forget-embedding-client         ; logs the rows of a preview's reads with no embedding client
         ;; the two preview refusals are inside the exception handlers so a refusal is formatted like any API error
         #'mw.preview/refuse-unless-reading           ; 403 `preview-read-only` for a preview's request that isn't a read
