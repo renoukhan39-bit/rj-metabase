@@ -1,14 +1,28 @@
 """Check actual runner outcomes, including suites that exit zero with no coverage."""
 
 import argparse
+from pathlib import Path
 import re
 import subprocess
 import sys
 import unittest
 
 
+def test_modules(suite):
+    for case in suite:
+        if isinstance(case, unittest.TestSuite):
+            yield from test_modules(case)
+        else:
+            yield type(case).__module__
+
+
 def python_tests(directory):
     suite = unittest.defaultTestLoader.discover(directory)
+    here = Path(__file__).parent.resolve()
+    if Path(directory).resolve() == here:
+        missing = {p.stem for p in here.glob("test_*.py")} - set(test_modules(suite))
+        if missing:
+            raise SystemExit("No tests discovered in " + ", ".join(sorted(missing)))
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     if not result.testsRun or result.skipped or result.expectedFailures or not result.wasSuccessful():
         raise SystemExit(f"{directory} must run at least one test, with no failures or skips")

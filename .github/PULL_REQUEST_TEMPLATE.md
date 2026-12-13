@@ -13,7 +13,9 @@ Closes #<issue_number>
 
 ### Description
 
-<!-- What changed, why, target branch, dependencies, configuration and rollback. -->
+<!-- What failed, why, target branch, dependencies, configuration and rollback.
+     For a new feature, identify the changed regression test and where RJ quality gate runs it.
+     See "Adding a feature after the first ten" in .github/scripts/rj_quality/README.md. -->
 
 ### Requirements and dependencies
 

@@ -15,6 +15,8 @@ SETTINGS = "frontend/src/metabase/admin/settings/components/SettingsPages/"
 XRAYS = "frontend/src/metabase/dashboard/containers/AutomaticDashboardApp/"
 ALERTS = "frontend/src/metabase/notifications/"
 SYNC = "services/data-sync/"
+GATE = Path(".github/scripts/rj_quality")
+PRODUCT_ROOTS = ("src/", "frontend/src/", "enterprise/", "modules/", "services/", "deploy/", "resources/")
 REQUIRED = {
     "branding": ("bin/verify-rj-branding", "docker-compose.domain.yml",
                  SETTINGS + "ClientBrandingSettingsPage.tsx", SETTINGS + "ClientBrandingSettingsPage.unit.spec.tsx",
@@ -70,16 +72,42 @@ def select(current, changed, closing, full=False):
     return ["app", *sorted(suites)]
 
 
+def regression_file(path):
+    """Recognize the test files used by the installed feature runners."""
+    name = Path(path).name
+    return (name.startswith("test_") or ".spec." in name or ".test." in name
+            or name.endswith("_test.clj") or name in {"test.mjs", "live.mjs", "live.py", "smoke.sh"})
+
+
 def verify_scope(issue, closes, added, changed, current):
-    """Require a mapped regression test for a new feature or a completion claim."""
+    """Check for a changed test the gate runs, including for features beyond the roadmap."""
+    touched = changed & current
+    covered = False
     for number, key in ISSUES.items():
         new = REQUIRED[key][0] in added
         if new and number != issue:
             raise ValueError(f"New {key} implementation must link issue #{number}.")
         if new or (closes and number == issue):
-            relevant = set(REQUIRED[key]) & changed & current
-            if not any("test" in p or ".spec." in p for p in relevant):
+            if not any(regression_file(p) for p in set(REQUIRED[key]) & touched):
                 raise ValueError(f"Include a regression test for #{issue} in the feature PR.")
+            covered = True
+    code = {p for p in changed if not p.endswith((".md", ".mdx"))}
+    if covered or not code or (not closes and not any(p.startswith(PRODUCT_ROOTS) for p in code)):
+        return
+    if issue == 1:
+        raise ValueError("Link the implementation issue for product changes. Reserve Refs #1 for maintenance.")
+    # A fix may extend an existing suite. A new feature can also add its own
+    # discovered unittest module or exercise the running app through smoke.py.
+    installed = select(current, changed, set())
+    for key in installed:
+        if any(regression_file(p) for p in set(REQUIRED.get(key, ())) & touched):
+            return
+    if str(GATE / "smoke.py") in touched or any(
+            Path(p).parent == GATE and Path(p).match("test_*.py") and Path(p).stem.isidentifier()
+            for p in touched):
+        return
+    raise ValueError(f"Add a regression for #{issue} to a suite run by this gate. "
+                     "Extend smoke.py, add a test_*.py module in .github/scripts/rj_quality or register a suite.")
 
 
 def files(*args):

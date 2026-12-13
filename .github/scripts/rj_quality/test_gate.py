@@ -12,7 +12,7 @@ class SuiteSelectionTest(unittest.TestCase):
     def test_all_ten_features_and_shared_changes(self):
         self.assertEqual(set(ISSUES.values()), set(REQUIRED))
         self.assertEqual(set(WORKFLOWS), set(REQUIRED))
-        self.assertEqual(len(ISSUES), 10)
+        self.assertTrue({2, 3, 4, 8, 10, 12, 15, 17, 19, 21} <= ISSUES.keys())
         files = {p for group in REQUIRED.values() for p in group}
         self.assertEqual(set(select(files, {"src/metabase/server/handler.clj"}, set())), {"app", *REQUIRED})
 

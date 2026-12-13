@@ -7,7 +7,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
+from checks import python_tests
 from evidence import evidence
 from plan import ISSUES, REQUIRED, verify_scope
 from report import outcomes
@@ -79,6 +81,33 @@ class EvidenceTest(unittest.TestCase):
                     verify_scope(issue, closes, files, {REQUIRED[name][0]}, files)
             with self.assertRaises(ValueError):
                 verify_scope(issue, True, set(), {"README.md"}, files)
+
+    def test_future_feature_needs_executed_regression_even_with_a_reference(self):
+        files = {"services/future/app.py"}
+        for closes in (False, True):
+            with self.assertRaisesRegex(ValueError, "regression"):
+                verify_scope(24, closes, files, files, files)
+            for path in ("test/unwired.py", ".github/scripts/rj_quality/test-invalid-name.py"):
+                with self.assertRaisesRegex(ValueError, "regression"):
+                    verify_scope(24, closes, files, files | {path}, files | {path})
+            for path in (".github/scripts/rj_quality/test_future.py", ".github/scripts/rj_quality/smoke.py"):
+                verify_scope(24, closes, files, files | {path}, files | {path})
+        with self.assertRaisesRegex(ValueError, "implementation issue"):
+            verify_scope(1, False, files, files, files)
+        verify_scope(1, False, set(), {"AGENTS.md", ".github/workflows/ci-rj-quality.yml"}, set())
+        verify_scope(24, True, set(), {"README.md"}, {"README.md"})
+
+    def test_future_issue_can_extend_an_installed_suite_but_cannot_delete_its_only_test(self):
+        files = set(REQUIRED["billing"])
+        test = "services/rj-billing/server.test.js"
+        verify_scope(24, True, set(), {"services/rj-billing/server.js", test}, files)
+        with self.assertRaisesRegex(ValueError, "Missing implementation"):
+            verify_scope(24, True, set(), {test}, files - {test})
+
+    def test_empty_regression_module_cannot_hide_in_a_passing_directory(self):
+        with patch("unittest.defaultTestLoader.discover", return_value=unittest.TestSuite([self])):
+            with self.assertRaisesRegex(SystemExit, "No tests discovered in .*test_gate"):
+                python_tests(".github/scripts/rj_quality")
 
 
 class SummaryTest(unittest.TestCase):

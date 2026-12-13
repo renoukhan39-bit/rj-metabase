@@ -94,10 +94,25 @@ outcomes and requires each selected integration block to record completion.
 A missing, skipped or failing required step fails the gate. Inspect the first
 failure in the Actions log before interpreting later missing steps.
 
-When adding a roadmap feature, update the tracker, mappings and required test
-files in `plan.py`, the workflow, integration script, `report.py` and policy tests.
-Review changes to the checks independently. Reviewers must verify test quality,
-live providers and other release evidence separately.
+## Adding a feature after the first ten
+
+Use the real issue number. A non-documentation closing PR, or a change under
+the product directories listed in `PRODUCT_ROOTS`, needs a changed regression
+test that this gate actually runs. Use one of the following routes.
+
+- Extend a test already selected for the installed feature. Use `smoke.py`
+  for behavior that needs the production application.
+- For a dependency-free regression, add a `test_<feature>.py` unittest module
+  in this directory. Discovery runs these before the build. Each such module
+  must contribute tests. A file with no discovered cases fails.
+- For a new standalone suite, add the issue and required paths in `plan.py`,
+  wire the runner into the workflow and integration script as applicable,
+  and check its completion in `report.py`. Include positive and failing cases
+  in the policy tests. Update the tracker with the failure this test prevents.
+
+The gate checks paths and runner outcomes. An independent reviewer must confirm
+that the assertions cover the reported defect and that the release evidence is
+adequate. A changed test file alone cannot establish relevance.
 
 ## Require the check on main
 
