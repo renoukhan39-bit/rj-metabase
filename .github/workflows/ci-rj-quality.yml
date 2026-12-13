@@ -1,0 +1,96 @@
+name: RJ pull request checks
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+  merge_group:
+    types: [checks_requested]
+  # Validate CI changes on their own branch before opening a PR.
+  push:
+    branches: ["ci/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rj-quality-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    # Keep this name stable for the required status check. Never filter the job by path.
+    name: RJ quality gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          lfs: true
+          fetch-depth: ${{ github.event_name == 'merge_group' && '0' || '2' }}
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Test the gate and verify the standalone configuration
+        run: |
+          bash -n bin/verify-standalone
+          bash -n .github/scripts/rj_quality/integration.sh
+          docker compose -f docker-compose.local.yml config --quiet
+          python3 -B .github/scripts/rj_quality/checks.py python .github/scripts/rj_quality
+      - name: Check issue link, test evidence, dependencies and required suites
+        id: plan
+        run: python3 -B .github/scripts/rj_quality/plan.py --ci
+      - uses: actions/setup-node@v4
+        if: steps.plan.outputs.suites != ''
+        with:
+          node-version: "22"
+      - name: Check workspace credentials and recovery
+        if: contains(steps.plan.outputs.suites, 'workspaces')
+        run: python3 -B .github/scripts/rj_quality/checks.py python deploy/workspaces
+      - name: Check pricing, webhooks, quota accounting and workspace configuration
+        if: contains(steps.plan.outputs.suites, 'billing')
+        run: |
+          python3 -B .github/scripts/rj_quality/checks.py node services/rj-billing/server.test.js
+          python3 -B .github/scripts/rj_quality/checks.py python services/rj-billing
+      - name: Combine the real workspace and billing renderers
+        if: contains(steps.plan.outputs.suites, 'workspaces') && contains(steps.plan.outputs.suites, 'billing')
+        run: python3 -B .github/scripts/rj_quality/checks.py overlay
+      - name: Check service permissions, credits and browser feedback
+        if: contains(steps.plan.outputs.suites, 'ask')
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts playwright@1.66.0
+          NODE_PATH="$RUNNER_TEMP/browser/node_modules" RJ_BROWSER_TEST=1 \
+            python3 -B .github/scripts/rj_quality/checks.py node services/ask-ai/test.mjs
+      - name: Check briefing schedules, transport failures, retries and restart
+        if: contains(steps.plan.outputs.suites, 'briefings')
+        run: |
+          python3 -B .github/scripts/rj_quality/checks.py python services/briefings
+          BRIEFINGS_ENV=/dev/null BRIEFINGS_FILE="$PWD/services/briefings/jobs.example.json" \
+            docker compose -f docker-compose.local.yml -f docker-compose.briefings.yml config --quiet
+          docker build -t rj-briefings:test services/briefings
+      - name: Check portal tickets, filters and packaging
+        if: contains(steps.plan.outputs.suites, 'portals')
+        run: |
+          python3 -B .github/scripts/rj_quality/checks.py node deploy/client-portals/test/*.test.mjs
+          npm --prefix deploy/client-portals run build
+      - name: Install the browser driver
+        if: contains(steps.plan.outputs.suites, 'sync') || contains(steps.plan.outputs.suites, 'portals')
+        run: python3 -m pip install playwright==1.55.0
+      - name: Check sync, installed connectors, malformed responses and browser flows
+        if: contains(steps.plan.outputs.suites, 'sync')
+        run: |
+          python3 -m pip install -r services/data-sync/requirements.txt xlwt==1.3.0
+          node --check services/data-sync/app.js
+          python3 -B .github/scripts/rj_quality/checks.py python services/data-sync
+          python3 -B services/data-sync/browser.py
+      - name: Build from source and run the selected integration suites
+        if: steps.plan.outputs.suites != ''
+        env:
+          SUITES: ${{ steps.plan.outputs.suites }}
+        run: bash .github/scripts/rj_quality/integration.sh "$SUITES"
+      - name: Publish the final outcome
+        if: always()
+        env:
+          OUTCOME: ${{ job.status }}
+        run: echo "Job outcome — $OUTCOME" >> "$GITHUB_STEP_SUMMARY"

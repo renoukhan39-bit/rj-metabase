@@ -1,5 +1,17 @@
 # Metabase Development Guide
 
+## RJ roadmap work
+
+Read [tracker #1](https://github.com/renoukhan39-bit/rj-metabase/issues/1), its claims,
+the actual issue and the open PRs before editing. Work on one issue at a time.
+Continue existing work with authorization and preserve its regression tests.
+Use the tracker’s per-feature checks and the [PR template](.github/PULL_REQUEST_TEMPLATE.md).
+Reproduce failures, trace every mandatory requirement to a test, check denied
+operations and stored results, and run the production build before opening a PR.
+Record exact results and outstanding verification. The maintainer checks the
+latest CI run and independent review before merging. See the
+[RJ quality gate](.github/scripts/rj_quality/README.md) for commands and limits.
+
 ## Do Not Edit `docs/` Alongside Code Changes
 
 **NEVER** change files under `docs/` as part of a code change, even if the change makes the docs out of date.

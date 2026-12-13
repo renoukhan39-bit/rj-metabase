@@ -1,0 +1,53 @@
+"""Exercise a freshly built application through real, disposable HTTP sessions."""
+
+import json
+import secrets
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+
+def request(path, data=None, *, session=None, method=None, expected=200):
+    headers = {"Content-Type": "application/json"}
+    if session:
+        headers["X-Metabase-Session"] = session
+    body = None if data is None else json.dumps(data).encode()
+    req = Request("http://127.0.0.1:8080/api/" + path, body, headers, method=method)
+    try:
+        with urlopen(req, timeout=60) as response:
+            if response.status != expected:
+                raise AssertionError(f"{path} returned {response.status}, expected {expected}")
+            return json.load(response)
+    except HTTPError as error:
+        if error.code != expected:
+            raise AssertionError(f"{path} returned {error.code}, expected {expected}") from None
+
+
+def main():
+    token = request("session/properties").get("setup-token")
+    if not token or not __debug__:
+        raise SystemExit("Expected a fresh test instance with assertions enabled")
+    admin = {"first_name": "QA", "last_name": "Admin", "email": "admin@example.org",
+             "password": "Rj1!" + secrets.token_hex(20)}
+    request("setup", {"token": token, "user": admin, "prefs": {"site_name": "Quality test"}})
+
+    def login(user):
+        session = request("session", {"username": user["email"], "password": user["password"]})["id"]
+        assert request("user/current", session=session)["email"] == user["email"]
+        return session
+
+    owner = login(admin)
+    reader = {**admin, "last_name": "Reader", "email": "reader@example.org",
+              "password": "Rj1!" + secrets.token_hex(20)}
+    request("user", reader, session=owner)
+    limited = login(reader)
+    request("setting/site-name", {"value": "Forbidden"}, session=limited, method="PUT", expected=403)
+    assert request("session/properties")["site-name"] == "Quality test"
+    dashboard = request("dashboard", {"name": "QA dashboard"}, session=owner)
+    path = f"dashboard/{dashboard['id']}"
+    assert request(path, session=owner)["name"] == "QA dashboard"
+    request(path, expected=401)
+    print("Verified setup, login, two roles, rejected settings write, saved dashboard and anonymous denial")
+
+
+if __name__ == "__main__":
+    main()
