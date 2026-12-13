@@ -4,9 +4,10 @@ import argparse
 import json
 import os
 from pathlib import Path
-import re
 import subprocess
 import sys
+
+from evidence import evidence
 
 # Each first path is unique to its feature. Check both sides so a deletion cannot
 # silently switch off a suite. Shared app files never indicate feature presence.
@@ -17,7 +18,8 @@ SYNC = "services/data-sync/"
 REQUIRED = {
     "branding": ("bin/verify-rj-branding", "docker-compose.domain.yml",
                  SETTINGS + "ClientBrandingSettingsPage.tsx", SETTINGS + "ClientBrandingSettingsPage.unit.spec.tsx",
-                 SETTINGS + "read-brand-logo.unit.spec.ts", "test/metabase/appearance/settings_test.clj"),
+                 SETTINGS + "read-brand-logo.unit.spec.ts", "frontend/src/metabase/common/hooks/use-help-link.unit.spec.ts",
+                 "frontend/src/metabase/selectors/selectors.unit.spec.ts", "test/metabase/appearance/settings_test.clj"),
     "workspaces": ("deploy/workspaces/compose.py", "deploy/workspaces/admin.py", "deploy/workspaces/smoke.sh",
                    "deploy/workspaces/test_admin.py", "deploy/workspaces/test_compose.py"),
     "billing": ("services/rj-billing/server.js", "services/rj-billing/server.test.js",
@@ -50,23 +52,6 @@ WORKFLOWS = {
 }
 
 
-def evidence(body):
-    # Ignore the template prompts and examples in HTML comments or fenced blocks.
-    visible = re.sub(r"<!--.*?(?:-->|\Z)|~~~.*?(?:~~~|\Z)|`{3}.*?(?:`{3}|\Z)", "", body or "", flags=re.S)
-    links = re.findall(
-        r"(?im)^\s*(?:[-*]\s*)?(closes?|fix(?:es)?|resolves?|refs?)\s+"
-        r"(?:#|https://github\.com/renoukhan39-bit/rj-metabase/issues/)([1-9]\d{0,8})\b", visible)
-    if not links:
-        raise ValueError("Link the RJ issue on a separate line, e.g. Closes #8 or Refs #1 for tracker maintenance.")
-    if any(n == "1" and not verb.lower().startswith("ref") for verb, n in links):
-        raise ValueError("Keep the master tracker open. Use Refs #1.")
-    results = re.search(r"(?im)^###\s+Test evidence\s*$([\s\S]*?)(?=^#{1,6} |\Z)", visible)
-    if not results or not re.search(
-            r"(?im)^[-*] +PASS +`[^`\s<>][^`\r\n]*` +(?:—|-) +\S.{3,}$", results[1]):
-        raise ValueError("Under ### Test evidence include a real result, e.g. - PASS `python3 -m unittest` — 8 passed")
-    return {int(n) for verb, n in links if not verb.lower().startswith("ref")}
-
-
 def select(current, changed, closing, full=False):
     known = current | changed
     suites = {key for key, paths in REQUIRED.items()
@@ -85,6 +70,18 @@ def select(current, changed, closing, full=False):
     return ["app", *sorted(suites)]
 
 
+def verify_scope(issue, closes, added, changed, current):
+    """Require a mapped regression test for a new feature or a completion claim."""
+    for number, key in ISSUES.items():
+        new = REQUIRED[key][0] in added
+        if new and number != issue:
+            raise ValueError(f"New {key} implementation must link issue #{number}.")
+        if new or (closes and number == issue):
+            relevant = set(REQUIRED[key]) & changed & current
+            if not any("test" in p or ".spec." in p for p in relevant):
+                raise ValueError(f"Include a regression test for #{issue} in the feature PR.")
+
+
 def files(*args):
     raw = subprocess.check_output(["git", *args, "-z"])
     return set(os.fsdecode(p) for p in raw.split(b"\0") if p)
@@ -97,7 +94,8 @@ def main():
     parser.add_argument("--ci", action="store_true", help="read the event and write GitHub Actions outputs")
     args = parser.parse_args()
     base = args.base
-    closing = evidence(args.body.read_text()) if args.body else set()
+    body = args.body.read_text() if args.body else None
+    head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() if args.body else None
     full = not base
     if args.ci:
         event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
@@ -106,12 +104,17 @@ def main():
         if kind == "pull_request":
             pr = event["pull_request"]
             base = pr["base"]["sha"]
-            closing = evidence(pr.get("body"))
+            head = pr["head"]["sha"]
+            body = pr.get("body") or ""
         elif kind == "merge_group":
             base = event["merge_group"]["base_sha"]
     current = files("ls-files", "--cached") - files("ls-files", "--deleted")
     changed = files("diff", "--no-renames", "--name-only", base) if base else set()
-    suites = select(current, changed, closing, full)
+    issue, closes = evidence(body, head) if body is not None else (None, False)
+    if issue is not None:
+        added = files("diff", "--no-renames", "--name-only", "--diff-filter=A", base or "HEAD")
+        verify_scope(issue, closes, added, changed, current)
+    suites = select(current, changed, {issue} if closes else set(), full)
     for key in suites:
         for path in REQUIRED.get(key, ()):
             if not Path(path).is_file() or not Path(path).stat().st_size:
@@ -121,8 +124,14 @@ def main():
     if args.ci:
         with open(os.environ["GITHUB_OUTPUT"], "a") as output:
             print(f"suites={plan}", file=output)
+            print(f"markdown={int(not suites)}", file=output)
+            if issue is not None:
+                print(f"issue={issue}", file=output)
+                print(f"closes={int(closes)}", file=output)
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
             print(f"### RJ quality gate\n\nRevision `{os.environ['GITHUB_SHA']}`\n", file=summary)
+            if issue is not None:
+                print(f"Linked issue #{issue} · Tested head `{head}` · Base `{base}`\n", file=summary)
             print("Planned suites — " + (plan or "Markdown only, no runtime changes"), file=summary)
             print("\nSee the individual steps for results. Provider fixtures do not verify live accounts.", file=summary)
 

@@ -1,39 +1,11 @@
 from contextlib import redirect_stderr
 import io
-from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-from checks import complete_tap, python_tests
-from plan import evidence, ISSUES, REQUIRED, select, WORKFLOWS
+from checks import complete_app_suite, complete_tap, python_tests
+from plan import ISSUES, REQUIRED, select, WORKFLOWS
 from regressions import check_branding, check_rollback
-
-
-PASS = "\n### Test evidence\n\n- PASS `python3 -m unittest` — 8 passed, 0 failed\n"
-
-
-class EvidenceTest(unittest.TestCase):
-    def test_real_issue_and_result(self):
-        self.assertEqual(evidence("Closes #8" + PASS), {8})
-        self.assertEqual(evidence("Refs #1" + PASS), set())
-        self.assertEqual(evidence("Fixes https://github.com/renoukhan39-bit/rj-metabase/issues/12" + PASS), {12})
-
-    def test_empty_link_or_closing_tracker_is_rejected(self):
-        for link in ("", "Closes #1", "Closes #<issue_number>", "Closes https://github.com/other/repo/issues/8"):
-            with self.subTest(link=link), self.assertRaises(ValueError):
-                evidence(link + PASS)
-
-    def test_examples_and_unknown_results_are_not_evidence(self):
-        for result in ("", "<!--" + PASS + "-->", "```" + PASS + "```",
-                       PASS.replace("PASS", "Not Verified"), PASS.replace("PASS", "FAIL"),
-                       PASS.replace("python3 -m unittest", " "), "### Test evidence\n### Demo" + PASS[18:]):
-            with self.subTest(result=result), self.assertRaises(ValueError):
-                evidence("Closes #8\n" + result)
-
-    def test_blank_template_cannot_pass(self):
-        template = Path(".github/PULL_REQUEST_TEMPLATE.md").read_text()
-        with self.assertRaises(ValueError):
-            evidence(template.replace("#<issue_number>", "#8"))
 
 
 class SuiteSelectionTest(unittest.TestCase):
@@ -96,12 +68,28 @@ class KnownRegressionsTest(unittest.TestCase):
 
 class ResultTest(unittest.TestCase):
     def test_node_suite_must_have_passes_and_no_skips(self):
-        output = "# pass 4\n# fail 0\n# skipped 0\n# todo 0\n"
+        output = "# tests 4\n# pass 4\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n"
         self.assertTrue(complete_tap(output))
         self.assertFalse(complete_tap(""))
         self.assertFalse(complete_tap(output.replace("pass 4", "pass 0")))
-        for field in ("skipped", "todo", "fail"):
+        self.assertFalse(complete_tap(output.replace("tests 4", "tests 5")))
+        self.assertFalse(complete_tap(output + "# fail 1\n"))
+        for field in ("skipped", "todo", "fail", "cancelled"):
             self.assertFalse(complete_tap(output.replace(field + " 0", field + " 1")))
+
+    def test_jest_requires_each_selected_file_with_no_skips(self):
+        summary = "SUMMARY files=2 passed=48 failed=0 skipped=0 seconds=14"
+        self.assertTrue(complete_app_suite("jest", summary, 2))
+        for case in ("", summary.replace("files=2", "files=1"), summary.replace("passed=48", "passed=0"),
+                     summary.replace("skipped=0", "skipped=1"), summary.replace("failed=0", "failed=1")):
+            self.assertFalse(complete_app_suite("jest", case, 2))
+
+    def test_backend_requires_selected_tests_and_positive_assertions(self):
+        summary = "Ran 4 tests in 68.462 seconds\n49 assertions, 0 failures, 0 errors."
+        self.assertTrue(complete_app_suite("clojure", summary, 4))
+        for case in ("", summary.replace("Ran 4", "Ran 3"), summary.replace("49 assertions", "0 assertions"),
+                     summary.replace("0 failures", "1 failures"), summary.replace("0 errors", "1 errors")):
+            self.assertFalse(complete_app_suite("clojure", case, 4))
 
     def test_python_zero_skipped_and_failing_suites_are_errors(self):
         class Fixture(unittest.TestCase):

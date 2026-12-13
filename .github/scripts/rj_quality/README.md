@@ -1,87 +1,117 @@
 # RJ quality gate
 
-Before opening a PR, read [the tracker](https://github.com/renoukhan39-bit/rj-metabase/issues/1).
-Use one PR for one feature. Link the actual issue with `Closes #8`, for example.
-For work that keeps an issue open, use `Refs #1` or the appropriate reference.
-Leave the tracker open. Include the following section with real observations.
-Replace the illustrative result, record the tested revision, and list failures,
-skips and unavailable checks with reasons.
+## Before opening or updating a PR
+
+1. Read [tracker #1](https://github.com/renoukhan39-bit/rj-metabase/issues/1), its
+   claims and the linked issue. Search the default branch and open PRs, including
+   drafts. Continue the existing PR when authorized. Check the last reviewed head,
+   target and prerequisites before repeating work.
+2. Reproduce the defect. Add a regression test and map each acceptance criterion
+   to code, a test and an observed result. Check successful and denied operations,
+   bad inputs, failures, persisted data, recovery and affected integrations.
+3. Run the relevant commands in the [workflow](../../workflows/ci-rj-quality.yml)
+   and the production build below on disposable data. Commit the tested changes.
+   Use [the PR template](../../PULL_REQUEST_TEMPLATE.md) and verify the draft.
+   Replace the base and draft path with the actual values.
+
+```sh
+python3 -B .github/scripts/rj_quality/checks.py python .github/scripts/rj_quality
+bash -n .github/scripts/rj_quality/integration.sh
+docker compose -f docker-compose.local.yml config --quiet
+docker build -f Dockerfile.local -t rj-metabase:local .
+git rev-parse HEAD
+python3 -B .github/scripts/rj_quality/plan.py --base origin/main --body /path/to/pr.md
+```
+
+Use Python 3.12, Bash and Git. Run the planner from a clean checkout that includes
+the current base. For a stacked PR, use the parent branch as the base. The planner
+prints the suites it would run. It does not execute them. The integration script
+requires a disposable GitHub-hosted runner, dedicated ports and temporary volumes.
+Keep customer data, recipient addresses, credentials and tokens out of test output.
+
+## What to put in the description
+
+Use one standalone issue link, such as `Closes #8` or `Refs #1` for maintenance.
+Complete the three-column table under `### Requirements and dependencies`.
+Describe how to reproduce and verify the result. This example illustrates the
+format of the last two required sections. Replace all values with real observations.
 
 ```md
 ### Test evidence
 
+- Tested `abc1234` on Debian 13 with Python 3.12
 - PASS `python3 -B -m unittest discover -s deploy/workspaces -v` — 16 passed, 0 failed, 0 skipped
+
+### Handoff
+
+- Next independent reviewer repeats isolation and restores one workspace.
+- Remaining release operator verifies replacement-host recovery on staging.
 ```
 
-The check requires a local issue reference and at least one reported passing
-command in that section. It never executes PR text. A reviewer must verify
-that the issue is correct, the evidence is accurate and the tests are sufficient.
+Use the current PR head, 7 to 40 hexadecimal digits, and one line per test command.
+Refresh it after every push. Record real failures, skips or unverified required tests
+in the evidence section. The job stays red until these are resolved and rerun.
+Describe non-counted build results, earlier failures and fixtures outside that section.
+Put release-only checks and inapplicable cases in the handoff with reasons.
+The independent reviewer verifies that all mandatory behavior is actually covered.
+PR text is never executed.
 
-## Local checks
+## What runs in Actions
 
-Use Python 3.12, Bash and Git. Stage new files before planning. From the
-repository root, substitute the correct base and path to your PR draft.
+Every pull request, including drafts and description edits, and every merge group
+gets **RJ quality gate**. Manual dispatch uses **RJ gate rehearsal**. A PR must
+link a real repository issue. A closing claim needs an open issue. CI reads the
+issue using a read-only token. The gate checks shell syntax, Compose and its own
+tests even for Markdown-only maintenance. Other changes run a fresh production
+build, a two-role API smoke test and every feature suite installed in the test
+merge. Merge groups and manual runs exercise the installed tree without PR text.
 
-```sh
-python3 -B .github/scripts/rj_quality/checks.py python .github/scripts/rj_quality
-python3 -B .github/scripts/rj_quality/plan.py --base origin/main --body /path/to/pr.md
-bash -n .github/scripts/rj_quality/integration.sh
-docker compose -f docker-compose.local.yml config --quiet
-docker build -f Dockerfile.local -t rj-metabase:local .
-```
-
-Run the applicable feature commands from [the workflow](../../workflows/ci-rj-quality.yml)
-and the feature guide. The integration script requires a fresh GitHub-hosted
-runner because several suites assume dedicated loopback ports and temporary
-database volumes. Never use production accounts, customer data or a shared host.
-
-## What runs
-
-Every PR, including drafts and edits, reports one job called **RJ quality gate**.
-Merge groups and manual dispatches run the full installed set. Pushes to `ci/**`
-use the distinct name **RJ gate rehearsal** so they cannot satisfy the PR check.
-The gate has read-only repository access. It runs policy tests and checks
-the base Compose file and shell syntax even on Markdown-only PRs. A code or
-configuration change runs a production build and a two-role API smoke test.
-The job reuses that image across the installed feature suites. Currently open
-features enter the job when their files are present in the checkout.
-
-| Feature | Automated coverage when installed |
+| Issue | Coverage when installed |
 | --- | --- |
-| Branding | Invitation and Learn link checks, HTTPS, appearance, frontend tests and types |
-| Workspaces | Per-customer data, access denial, PostgreSQL backup and recovery |
-| Billing | Webhooks, permissions, concurrency, quota rollback, H2 and PostgreSQL |
-| Dashboard packs | Discovery, permissions, saving and sidebar |
-| Portals | Ticket and filter tests, package, Chrome and embedded dashboards |
-| Money alerts | Known unsafe rollback guard, threshold editor, persistence, eligibility and delivery logic |
-| Ask AI | Chrome, two roles and real billing with simulated inference |
-| Briefings | Scheduling, retries, controlled delivery transports and image |
-| Sync | Files, simulated Sheets, Chrome, real Metabase and PostgreSQL refresh |
-| Connectors | Four provider fixtures through Chrome and a real warehouse |
+| #2 Branding | Invitation and Learn links, HTTPS, appearance, frontend and types |
+| #3 Workspaces | Per-customer data, access denial, PostgreSQL backup and recovery |
+| #4 Billing | Webhooks, permissions, concurrency, quota rollback, H2 and PostgreSQL |
+| #8 Dashboard packs | Discovery, permissions, saving and sidebar |
+| #10 Portals | Ticket and filter tests, packaging, Chrome and embedded dashboards |
+| #12 Money alerts | Rollback guard, threshold editor, persistence, eligibility and delivery |
+| #15 Ask AI | Chrome, two roles and real billing with simulated inference |
+| #17 Briefings | Scheduling, retries, controlled delivery transports and image build |
+| #19 Sync | Files, simulated Sheets, Chrome, real Metabase and PostgreSQL refresh |
+| #21 Connectors | Four provider fixtures through Chrome and a real warehouse |
 
-The planner inspects tracked paths and deletions, including the base of a PR.
-It refuses missing named files and missing prerequisites. Ask AI requires
-billing in the tested tree. Connectors require sync. When billing and workspaces
-are both present the real renderers run together. Add new features to
-`plan.py`, the workflow, the integration script as applicable and the tests.
-Keep the issue-to-suite mapping aligned with the tracker. The two checks in
-`regressions.py` detect specific failures from #7 and #13. Verify replacement
-links in the rendered UI and perform a populated downgrade test separately.
+`plan.py` checks tracked files and deletions. A new roadmap feature or a PR
+claiming to close one must change its mapped tests. Ask AI needs billing and
+connectors need sync in the tested tree. When billing and workspaces coexist
+the gate runs their deployment renderers together. `regressions.py` detects
+two known unsafe patterns. Rendered links and populated migration recovery
+still need independent verification.
 
-A nonzero command stops the job. Python service suites and Node TAP suites
-also reject empty runs and skips. A passing check does not establish external
-provider behavior, manual accessibility, a safe migration rollback or
-independent approval. Keep those checks visible on the PR.
+Python and Node runs must be nonempty with no skipped or pending tests.
+Jest must report the selected files, positive passes and no failures or skips.
+The Clojure runner must report the selected minimum test count, positive
+assertions and zero errors or failures. The job summary checks actual step
+outcomes and requires each selected integration block to record completion.
+A missing, skipped or failing required step fails the gate. Inspect the first
+failure in the Actions log before interpreting later missing steps.
 
-## Enabling merge enforcement
+When adding a roadmap feature, update the tracker, mappings and required test
+files in `plan.py`, the workflow, integration script, `report.py` and policy tests.
+Review changes to the checks independently. Reviewers must verify test quality,
+live providers and other release evidence separately.
 
-After this workflow is available on the target branch, an administrator can
-require **RJ quality gate** from **GitHub Actions** for `main` under Settings →
-Rules → Rulesets. Keep existing protections. Ensure the rule is active and
-test a disposable failing change before relying on enforcement. Update older
-branches so their test merge includes the workflow and add current PR evidence.
-A failed Actions job only blocks merging when the relevant rule is enforced.
-Review edits to this workflow and its scripts carefully. Branch protection and
-review permissions are separate from the workflow.
+## Require the check on main
 
-[GitHub required-check guidance](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks)
+1. After review and adoption, confirm the workflow is on `main` and a PR run
+   has reported **RJ quality gate** from GitHub Actions.
+2. An administrator can import [main-ruleset.json](main-ruleset.json) under
+   [Settings → Rules → Rulesets](https://github.com/renoukhan39-bit/rj-metabase/settings/rules).
+   Check for existing protections first. The proposed rule applies only to `main`,
+   requires up-to-date changes, has no bypass list and also affects direct pushes.
+   Review these choices before activation. Committing this JSON has no settings effect.
+3. Use a disposable PR to verify that a missing result produces a red check and
+   that GitHub blocks merging. Restore genuine evidence and verify the current
+   run. Refresh existing PRs against the adopted workflow in dependency order.
+   The reviewer checks approval, conversations and external verification separately.
+
+[GitHub ruleset management](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/managing-rulesets-for-a-repository)
+· [Required check troubleshooting](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks)

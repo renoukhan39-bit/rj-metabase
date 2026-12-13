@@ -43,11 +43,16 @@ def main():
     request("setting/site-name", {"value": "Forbidden"}, session=limited, method="PUT", expected=403)
     # Site name is only visible to users with settings access.
     assert request("session/properties", session=owner)["site-name"] == "Quality test"
+    request("dashboard", {"name": "Invalid", "cache_ttl": -1}, session=owner, expected=400)
     dashboard = request("dashboard", {"name": "QA dashboard"}, session=owner)
     path = f"dashboard/{dashboard['id']}"
     assert request(path, session=owner)["name"] == "QA dashboard"
+    request(path, {"name": "Saved revision"}, method="PUT", session=owner)
     request(path, expected=401)
-    print("Verified setup, login, two roles, rejected settings write, saved dashboard and anonymous denial")
+    request(path, {"name": "Forbidden"}, method="PUT", expected=401)
+    saved = request(path, session=login(admin))
+    assert saved["id"] == dashboard["id"] and saved["name"] == "Saved revision"
+    print("Verified two roles, denied settings write, invalid input, dashboard edit, anonymous denial and fresh login readback")
 
 
 if __name__ == "__main__":

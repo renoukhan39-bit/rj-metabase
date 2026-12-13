@@ -5,13 +5,11 @@ on:
     types: [opened, synchronize, reopened, edited, ready_for_review]
   merge_group:
     types: [checks_requested]
-  # Validate CI changes on their own branch before opening a PR.
-  push:
-    branches: ["ci/**"]
   workflow_dispatch:
 
 permissions:
   contents: read
+  issues: read
 
 concurrency:
   group: rj-quality-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
@@ -20,7 +18,7 @@ concurrency:
 jobs:
   gate:
     # Keep this name stable for the required status check. Never filter the job by path.
-    name: ${{ github.event_name == 'push' && 'RJ gate rehearsal' || 'RJ quality gate' }}
+    name: ${{ github.event_name == 'workflow_dispatch' && 'RJ gate rehearsal' || 'RJ quality gate' }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -33,6 +31,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Test the gate and verify the standalone configuration
+        id: policy
         run: |
           bash -n bin/verify-standalone
           bash -n .github/scripts/rj_quality/integration.sh
@@ -41,7 +40,23 @@ jobs:
       - name: Check issue link, test evidence, dependencies and required suites
         id: plan
         run: python3 -B .github/scripts/rj_quality/plan.py --ci
+      - name: Confirm the linked GitHub issue exists and can be closed if requested
+        id: issue
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ steps.plan.outputs.issue }}
+          CLOSES: ${{ steps.plan.outputs.closes }}
+        shell: bash
+        run: |
+          [[ "$ISSUE" =~ ^[1-9][0-9]{0,8}$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE" |
+            jq -e --arg id "$ISSUE" --arg closes "$CLOSES" '
+              (.number | tostring) == $id and (has("pull_request") | not)
+              and ($closes == "0" or .state == "open")' ||
+            { echo "Link a real issue in this repository. Only close an open issue." >&2; exit 1; }
       - name: Check invitation links and guard against destructive alert rollback
+        id: regressions
         if: contains(steps.plan.outputs.suites, 'branding') || contains(steps.plan.outputs.suites, 'alerts')
         env:
           SUITES: ${{ steps.plan.outputs.suites }}
@@ -53,23 +68,28 @@ jobs:
         with:
           node-version: "22"
       - name: Check workspace credentials and recovery
+        id: workspaces
         if: contains(steps.plan.outputs.suites, 'workspaces')
         run: python3 -B .github/scripts/rj_quality/checks.py python deploy/workspaces
       - name: Check pricing, webhooks, quota accounting and workspace configuration
+        id: billing
         if: contains(steps.plan.outputs.suites, 'billing')
         run: |
           python3 -B .github/scripts/rj_quality/checks.py node services/rj-billing/server.test.js
           python3 -B .github/scripts/rj_quality/checks.py python services/rj-billing
       - name: Combine the real workspace and billing renderers
+        id: overlay
         if: contains(steps.plan.outputs.suites, 'workspaces') && contains(steps.plan.outputs.suites, 'billing')
         run: python3 -B .github/scripts/rj_quality/checks.py overlay
       - name: Check service permissions, credits and browser feedback
+        id: ask
         if: contains(steps.plan.outputs.suites, 'ask')
         run: |
           npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts playwright@1.66.0
           NODE_PATH="$RUNNER_TEMP/browser/node_modules" RJ_BROWSER_TEST=1 \
             python3 -B .github/scripts/rj_quality/checks.py node services/ask-ai/test.mjs
       - name: Check briefing schedules, transport failures, retries and restart
+        id: briefings
         if: contains(steps.plan.outputs.suites, 'briefings')
         run: |
           python3 -B .github/scripts/rj_quality/checks.py python services/briefings
@@ -77,6 +97,7 @@ jobs:
             docker compose -f docker-compose.local.yml -f docker-compose.briefings.yml config --quiet
           docker build -t rj-briefings:test services/briefings
       - name: Check portal tickets, filters and packaging
+        id: portals
         if: contains(steps.plan.outputs.suites, 'portals')
         run: |
           python3 -B .github/scripts/rj_quality/checks.py node deploy/client-portals/test/*.test.mjs
@@ -85,6 +106,7 @@ jobs:
         if: contains(steps.plan.outputs.suites, 'sync') || contains(steps.plan.outputs.suites, 'portals')
         run: python3 -m pip install playwright==1.55.0
       - name: Check sync, installed connectors, malformed responses and browser flows
+        id: sync
         if: contains(steps.plan.outputs.suites, 'sync')
         run: |
           python3 -m pip install -r services/data-sync/requirements.txt xlwt==1.3.0
@@ -92,12 +114,13 @@ jobs:
           python3 -B .github/scripts/rj_quality/checks.py python services/data-sync
           python3 -B services/data-sync/browser.py
       - name: Build from source and run the selected integration suites
+        id: integration
         if: steps.plan.outputs.suites != ''
         env:
           SUITES: ${{ steps.plan.outputs.suites }}
         run: bash .github/scripts/rj_quality/integration.sh "$SUITES"
-      - name: Publish the final outcome
+      - name: Report each required outcome and fail on missing checks
         if: always()
         env:
-          OUTCOME: ${{ job.status }}
-        run: echo "Job outcome — $OUTCOME" >> "$GITHUB_STEP_SUMMARY"
+          STEP_RESULTS: ${{ toJSON(steps) }}
+        run: python3 -B .github/scripts/rj_quality/report.py

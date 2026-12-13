@@ -5,14 +5,15 @@
 >
 > If that is your first contribution to Metabase, please sign the [Contributor License Agreement](https://docs.google.com/a/metabase.com/forms/d/1oV38o7b9ONFSwuzwmERRMi9SYrhYeOrkbmNaq9pOJ_E/viewform). Also, if you're attempting to fix a translation issue, please submit your changes to our [Crowdin project](https://crowdin.com/project/metabase-i18n) instead of opening a PR.
 
-<!-- Read https://github.com/renoukhan39-bit/rj-metabase/issues/1 and check for an existing PR first.
-     Replace the line below with the real issue, e.g. Closes #8. Use Refs #1 for tracker maintenance.
-     Never close the master tracker. -->
+<!-- Start with https://github.com/renoukhan39-bit/rj-metabase/issues/1
+     Check the claims, linked PRs, target and last tested commit. Continue existing work.
+     Replace the placeholders below. Use one standalone issue link.
+     Use Refs #1 for tracker work. Never close the tracker. -->
 Closes #<issue_number>
 
 ### Description
 
-Describe the overall approach and the problem being solved.
+<!-- What changed, why, target branch, dependencies, configuration and rollback. -->
 
 ### Requirements and dependencies
 
@@ -20,19 +21,24 @@ Describe the overall approach and the problem being solved.
 | --- | --- | --- |
 | | | |
 
-<!-- Note the target branch, related PRs, merge order, configuration and rollback. -->
-
 ### How to verify
 
-<!-- Give a reviewer enough information to repeat both the original failure and the successful flow. -->
+<!-- Repeat the original failure, then the fixed behavior and persisted readback.
+     Identify the production build, relevant CI runs and manual checks here. -->
 
 ### Test evidence
 
-<!-- Give the revision, environment and exact commands. Include at least one genuine passing result.
-     Example format only
-     - PASS `python3 -B -m unittest discover -s deploy/workspaces -v` — 16 passed, 0 failed, 0 skipped
-     Include failures, skips and Not Verified with the reason. Distinguish fixtures from real providers.
-     Do not include secrets or private customer data. -->
+<!-- Use the current PR head (git rev-parse HEAD), not the merge commit. Refresh after each push.
+     Enter one PASS line per successful test command with real counts. See .github/scripts/rj_quality/README.md.
+     Keep FAIL, SKIP or Not Verified for any missing required test. These block the check until resolved.
+     Put external release checks, fixtures, exclusions and explanations under Handoff. -->
+- Tested `<commit>` on <environment>
+- PASS `<command>` — <count> passed, 0 failed, 0 skipped
+
+### Handoff
+
+- Next <person or role and exact next check>
+- Remaining <unverified release checks, reasons and owner, or none>
 
 ### Demo
 

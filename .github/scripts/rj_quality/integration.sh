@@ -9,6 +9,10 @@ set -euo pipefail
 here=$(dirname "$0")
 selected=" ${1:?Missing test plan} "
 includes() { [[ "$selected" == *" $1 "* ]]; }
+# A successful shell exit alone cannot prove that every selected block ran.
+complete_suite() {
+  printf '%s=success\n' "$1" >> "${GITHUB_OUTPUT:?Missing Actions step output}"
+}
 
 wait_for_app() {
   curl -fsS --retry 120 --retry-delay 3 --retry-all-errors --max-time 10 --retry-max-time 360 \
@@ -53,6 +57,7 @@ docker build -f Dockerfile.local -t rj-metabase:local .
 start_stack quality-core
 python3 -B "$here/smoke.py"
 finish_stack
+complete_suite app
 echo "::endgroup::"
 
 # Reuse the production build stage. These test trees are excluded by .dockerignore.
@@ -60,10 +65,13 @@ backend_tests() {
   docker run --rm --entrypoint bash \
     -v "$PWD/test:/app/test:ro" -v "$PWD/test_config:/app/test_config:ro" \
     -v "$PWD/test_modules:/app/test_modules:ro" -v "$PWD/test_resources:/app/test_resources:ro" \
-    rj-quality:build ./bin/test-agent --oss :only "$1"
+    rj-quality:build ./bin/test-agent --oss :only "$2" | python3 -B "$here/checks.py" clojure "$1"
 }
 frontend_tests() {
-  docker run --rm rj-quality:build bun run test-unit-agent --runInBand "$@"
+  local files=$1
+  shift
+  docker run --rm rj-quality:build bun run test-unit-agent --runInBand "$@" 2>&1 |
+    python3 -B "$here/checks.py" jest "$files"
 }
 
 if includes branding || includes packs || includes alerts; then
@@ -72,33 +80,37 @@ fi
 if includes branding; then
   echo "::group::Branding and HTTPS"
   bash bin/verify-rj-branding
-  frontend_tests ClientBrandingSettingsPage.unit.spec read-brand-logo.unit.spec \
+  frontend_tests 5 ClientBrandingSettingsPage.unit.spec read-brand-logo.unit.spec \
     use-help-link.unit.spec SiteUrlWidget.unit.spec selectors/selectors.unit.spec
-  backend_tests '[metabase.appearance.settings-test]'
+  backend_tests 19 '[metabase.appearance.settings-test]'
+  complete_suite branding
   echo "::endgroup::"
 fi
 if includes packs; then
   echo "::group::Dashboard packs"
-  frontend_tests AutomaticDashboardApp.unit.spec.tsx
-  backend_tests '[metabase.xrays.api.automagic-dashboards-test/dashboard-packs-test
+  frontend_tests 1 AutomaticDashboardApp.unit.spec.tsx
+  backend_tests 4 '[metabase.xrays.api.automagic-dashboards-test/dashboard-packs-test
     metabase.xrays.api.automagic-dashboards-test/dashboard-pack-permissions-test
     metabase.xrays.api.automagic-dashboards-test/unavailable-dashboard-pack-test
     metabase.xrays.automagic-dashboards.core-test/related-card-generation-test]'
+  complete_suite packs
   echo "::endgroup::"
 fi
 if includes alerts; then
   echo "::group::Alert configuration, evaluation and delivery"
-  frontend_tests --runTestsByPath frontend/src/metabase/notifications/period-change.unit.spec.ts \
+  frontend_tests 2 --runTestsByPath frontend/src/metabase/notifications/period-change.unit.spec.ts \
     frontend/src/metabase/notifications/modals/CreateOrEditQuestionAlertModal/CreateOrEditQuestionAlertModal.unit.spec.tsx
-  backend_tests '[metabase.notification.api.notification-test/period-change-configuration-test
+  backend_tests 4 '[metabase.notification.api.notification-test/period-change-configuration-test
     metabase.notification.payload.impl.card-test/period-change-eligibility-test
     metabase.notification.payload.impl.card-test/period-change-email-test
     metabase.notification.payload.impl.card-test/send-condition-dynamic-goal-test]'
+  complete_suite alerts
   echo "::endgroup::"
 fi
 if includes workspaces; then
   echo "::group::Workspace isolation, HTTPS and PostgreSQL recovery"
   bash deploy/workspaces/smoke.sh
+  complete_suite workspaces
   echo "::endgroup::"
 fi
 if includes billing; then
@@ -115,15 +127,17 @@ if includes billing; then
 from postgres_live import verify_postgres
 verify_postgres(request)'
   finish_stack
+  complete_suite billing
   echo "::endgroup::"
 fi
 if includes ask; then
   echo "::group::Ask AI on real permissions and billing"
-  export RJ_WORKSPACE_ID=ask-test
+  export RJ_WORKSPACE_ID=ask-test RJ_WORKSPACE_OWNER=admin@example.org
   docker compose -p ask-test -f docker-compose.local.yml -f docker-compose.billing.yml build rj-billing
   start_stack ask-test -f docker-compose.billing.yml
   python3 -B "$here/checks.py" node services/ask-ai/live.mjs
   finish_stack
+  complete_suite ask
   echo "::endgroup::"
 fi
 if includes portals; then
@@ -136,6 +150,7 @@ if includes portals; then
   start_stack rj-metabase -f docker-compose.portals.yml
   python3 -B deploy/client-portals/test/live_metabase.py
   finish_stack
+  complete_suite portals
   echo "::endgroup::"
 fi
 if includes sync; then
@@ -146,6 +161,7 @@ if includes sync; then
   start_warehouse sync-test
   python3 -B -u services/data-sync/live.py
   finish_stack
+  complete_suite sync
   echo "::endgroup::"
 fi
 if includes connectors; then
@@ -154,5 +170,6 @@ if includes connectors; then
   start_warehouse connector-test
   python3 -B -u services/data-sync/test_business_live.py
   finish_stack
+  complete_suite connectors
   echo "::endgroup::"
 fi

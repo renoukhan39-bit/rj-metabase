@@ -1,4 +1,4 @@
-"""Fail closed on missing, skipped or failing service tests."""
+"""Check actual runner outcomes, including suites that exit zero with no coverage."""
 
 import argparse
 import re
@@ -10,13 +10,35 @@ import unittest
 def python_tests(directory):
     suite = unittest.defaultTestLoader.discover(directory)
     result = unittest.TextTestRunner(verbosity=2).run(suite)
-    if not result.testsRun or result.skipped or not result.wasSuccessful():
+    if not result.testsRun or result.skipped or result.expectedFailures or not result.wasSuccessful():
         raise SystemExit(f"{directory} must run at least one test, with no failures or skips")
 
 
 def complete_tap(output):
-    return all(re.search(rf"^# {field} {value}$", output, re.M)
-               for field, value in (("pass", "[1-9][0-9]*"), ("fail", "0"), ("skipped", "0"), ("todo", "0")))
+    counts = {}
+    for name in ("tests", "pass", "fail", "cancelled", "skipped", "todo"):
+        values = re.findall(rf"^# {name} ([0-9]+)$", output, re.M)
+        if len(values) != 1:
+            return False
+        counts[name] = int(values[0])
+    return counts.pop("tests") == counts.pop("pass") > 0 and not any(counts.values())
+
+
+def complete_app_suite(kind, output, minimum):
+    # Read the summaries from jest-agent-reporter and bin/test-agent. A missing
+    # or changed reporter needs review before its results count as coverage.
+    if kind == "jest":
+        summaries = re.findall(r"^SUMMARY files=(\d+) passed=(\d+) failed=(\d+) skipped=(\d+)\b", output, re.M)
+        if len(summaries) != 1:
+            return False
+        files, passed, failed, skipped = map(int, summaries[0])
+        return files >= minimum and passed > 0 and failed == skipped == 0
+    totals = re.findall(r"^Ran (\d+) tests? in [\d.]+ seconds?\s*$", output, re.M)
+    assertions = re.findall(r"^(\d+) assertions?, (\d+) failures?, (\d+) errors?\.", output, re.M)
+    if len(totals) != 1 or len(assertions) != 1:
+        return False
+    passed, failed, errors = map(int, assertions[0])
+    return int(totals[0]) >= minimum and passed > 0 and failed == errors == 0
 
 
 def node_tests(paths):
@@ -69,7 +91,7 @@ def overlay():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("kind", choices=["python", "node", "overlay"])
+    parser.add_argument("kind", choices=["python", "node", "overlay", "jest", "clojure"])
     parser.add_argument("paths", nargs="*")
     args = parser.parse_args()
     if not __debug__:
@@ -80,5 +102,10 @@ if __name__ == "__main__":
         node_tests(args.paths)
     elif args.kind == "overlay" and not args.paths:
         overlay()
+    elif args.kind in ("jest", "clojure") and len(args.paths) == 1:
+        output = sys.stdin.read()
+        print(output, end="")
+        if not complete_app_suite(args.kind, output, int(args.paths[0])):
+            sys.exit(f"Incomplete or failing {args.kind} test summary. Verify the test selection and reporter.")
     else:
         parser.error("Supply a Python suite directory or explicit Node test files")

@@ -8,7 +8,9 @@ Continue existing work with authorization and preserve its regression tests.
 Use the tracker’s per-feature checks and the [PR template](.github/PULL_REQUEST_TEMPLATE.md).
 Reproduce failures, trace every mandatory requirement to a test, check denied
 operations and stored results, and run the production build before opening a PR.
-Record exact results and outstanding verification. The maintainer checks the
+Update the tested head and rerun affected checks after each push. Record exact
+counts, outstanding verification, who owns it and what to do next. Validate the
+description locally with the command in the gate guide. The maintainer checks the
 latest CI run and independent review before merging. See the
 [RJ quality gate](.github/scripts/rj_quality/README.md) for commands and limits.
 
