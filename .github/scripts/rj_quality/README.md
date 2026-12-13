@@ -38,8 +38,9 @@ database volumes. Never use production accounts, customer data or a shared host.
 ## What runs
 
 Every PR, including drafts and edits, reports one job called **RJ quality gate**.
-Merge groups, manual dispatches and pushes to `ci/**` run the full installed
-set. The gate has read-only repository access. It runs policy tests and checks
+Merge groups and manual dispatches run the full installed set. Pushes to `ci/**`
+use the distinct name **RJ gate rehearsal** so they cannot satisfy the PR check.
+The gate has read-only repository access. It runs policy tests and checks
 the base Compose file and shell syntax even on Markdown-only PRs. A code or
 configuration change runs a production build and a two-role API smoke test.
 The job reuses that image across the installed feature suites. Currently open
@@ -47,12 +48,12 @@ features enter the job when their files are present in the checkout.
 
 | Feature | Automated coverage when installed |
 | --- | --- |
-| Branding | HTTPS, appearance, frontend tests and types |
+| Branding | Invitation and Learn link checks, HTTPS, appearance, frontend tests and types |
 | Workspaces | Per-customer data, access denial, PostgreSQL backup and recovery |
 | Billing | Webhooks, permissions, concurrency, quota rollback, H2 and PostgreSQL |
 | Dashboard packs | Discovery, permissions, saving and sidebar |
 | Portals | Ticket and filter tests, package, Chrome and embedded dashboards |
-| Money alerts | Threshold editor, persistence, eligibility and delivery logic |
+| Money alerts | Known unsafe rollback guard, threshold editor, persistence, eligibility and delivery logic |
 | Ask AI | Chrome, two roles and real billing with simulated inference |
 | Briefings | Scheduling, retries, controlled delivery transports and image |
 | Sync | Files, simulated Sheets, Chrome, real Metabase and PostgreSQL refresh |
@@ -63,7 +64,9 @@ It refuses missing named files and missing prerequisites. Ask AI requires
 billing in the tested tree. Connectors require sync. When billing and workspaces
 are both present the real renderers run together. Add new features to
 `plan.py`, the workflow, the integration script as applicable and the tests.
-Keep the issue-to-suite mapping aligned with the tracker.
+Keep the issue-to-suite mapping aligned with the tracker. The two checks in
+`regressions.py` detect specific failures from #7 and #13. Verify replacement
+links in the rendered UI and perform a populated downgrade test separately.
 
 A nonzero command stops the job. Python service suites and Node TAP suites
 also reject empty runs and skips. A passing check does not establish external

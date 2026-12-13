@@ -6,6 +6,8 @@ from unittest.mock import patch
 
 from checks import complete_tap, python_tests
 from plan import evidence, ISSUES, REQUIRED, select, WORKFLOWS
+from regressions import check_branding, check_rollback
+
 
 PASS = "\n### Test evidence\n\n- PASS `python3 -m unittest` — 8 passed, 0 failed\n"
 
@@ -75,6 +77,21 @@ class SuiteSelectionTest(unittest.TestCase):
     def test_incomplete_workflow_is_detected(self):
         with self.assertRaises(ValueError):
             select({".github/workflows/ci-rj-billing.yml"}, set(), set())
+
+
+class KnownRegressionsTest(unittest.TestCase):
+    def test_invitation_and_default_learn_links(self):
+        with self.assertRaisesRegex(ValueError, "W1"):
+            check_branding('<a href="https://www.metabase.com/docs/latest/databases/connecting">Docs</a>', "")
+        with self.assertRaisesRegex(ValueError, "W1"):
+            check_branding("", "https://www.metabase.com/learn/example")
+        check_branding('<a href="{{context.connection_help}}">Docs</a>', "https://www.metabase.com/help-premium")
+
+    def test_threshold_cannot_be_the_first_thing_discarded(self):
+        drop = {"dropColumn": {"tableName": "notification_card", "columnName": "change_bps"}}
+        for rollback in (None, [], drop, [drop]):
+            with self.subTest(rollback=rollback), self.assertRaisesRegex(ValueError, "R1"):
+                check_rollback({"databaseChangeLog": [{"changeSet": {"id": "m9t3qp", "rollback": rollback}}]})
 
 
 class ResultTest(unittest.TestCase):

@@ -20,7 +20,7 @@ concurrency:
 jobs:
   gate:
     # Keep this name stable for the required status check. Never filter the job by path.
-    name: RJ quality gate
+    name: ${{ github.event_name == 'push' && 'RJ gate rehearsal' || 'RJ quality gate' }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -41,6 +41,13 @@ jobs:
       - name: Check issue link, test evidence, dependencies and required suites
         id: plan
         run: python3 -B .github/scripts/rj_quality/plan.py --ci
+      - name: Check invitation links and guard against destructive alert rollback
+        if: contains(steps.plan.outputs.suites, 'branding') || contains(steps.plan.outputs.suites, 'alerts')
+        env:
+          SUITES: ${{ steps.plan.outputs.suites }}
+        run: |
+          if [[ " $SUITES " == *" alerts "* ]]; then python3 -m pip install PyYAML==6.0.3; fi
+          python3 -B .github/scripts/rj_quality/regressions.py "$SUITES"
       - uses: actions/setup-node@v4
         if: steps.plan.outputs.suites != ''
         with:

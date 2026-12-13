@@ -41,7 +41,8 @@ def main():
     request("user", reader, session=owner)
     limited = login(reader)
     request("setting/site-name", {"value": "Forbidden"}, session=limited, method="PUT", expected=403)
-    assert request("session/properties")["site-name"] == "Quality test"
+    # Site name is only visible to users with settings access.
+    assert request("session/properties", session=owner)["site-name"] == "Quality test"
     dashboard = request("dashboard", {"name": "QA dashboard"}, session=owner)
     path = f"dashboard/{dashboard['id']}"
     assert request(path, session=owner)["name"] == "QA dashboard"
