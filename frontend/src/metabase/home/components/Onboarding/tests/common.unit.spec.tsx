@@ -41,7 +41,7 @@ describe("Onboarding", () => {
     [
       "Set things up",
       "Explore your data",
-      "Get the most out of Metabase",
+      "Get the most out of RJ Metabase",
     ].forEach((section) => {
       expect(
         screen.getByRole("heading", { name: section }),
@@ -52,11 +52,13 @@ describe("Onboarding", () => {
   it("should not render the 'Set things up' section for non-admins", () => {
     setup({ isAdmin: false });
 
-    ["Explore your data", "Get the most out of Metabase"].forEach((section) => {
-      expect(
-        screen.getByRole("heading", { name: section }),
-      ).toBeInTheDocument();
-    });
+    ["Explore your data", "Get the most out of RJ Metabase"].forEach(
+      (section) => {
+        expect(
+          screen.getByRole("heading", { name: section }),
+        ).toBeInTheDocument();
+      },
+    );
 
     expect(
       screen.queryByRole("heading", { name: "Set things up" }),
@@ -71,7 +73,9 @@ describe("Onboarding", () => {
     setup();
 
     const databaseItem = getItem("database");
-    const databaseItemControl = getItemControl("Connect Metabase to your data");
+    const databaseItemControl = getItemControl(
+      "Connect RJ Metabase to your data",
+    );
     const cta = within(databaseItem).getByRole("link", {
       name: "Add database",
     });
@@ -159,7 +163,9 @@ describe("Onboarding", () => {
   it("only one item can be expanded at a time", async () => {
     setup();
 
-    const databaseItemControl = getItemControl("Connect Metabase to your data");
+    const databaseItemControl = getItemControl(
+      "Connect RJ Metabase to your data",
+    );
     const queryItemControl = getItemControl("Query your data");
 
     expect(databaseItemControl).toHaveAttribute("aria-expanded", "true");
@@ -174,7 +180,7 @@ describe("Onboarding", () => {
       setup();
 
       expect(
-        getItemControl("Connect Metabase to your data"),
+        getItemControl("Connect RJ Metabase to your data"),
       ).toBeInTheDocument();
 
       const databaseItem = getItem("database");
@@ -189,7 +195,7 @@ describe("Onboarding", () => {
       setup({ openItem: "invite" });
 
       const inviteItem = getItem("invite");
-      const controlLabel = getItemControl("Invite people to your Metabase");
+      const controlLabel = getItemControl("Invite people to your RJ Metabase");
       const primaryCTA = within(inviteItem).getByRole("link", {
         name: "Invite people",
       });
@@ -218,7 +224,7 @@ describe("Onboarding", () => {
 
       const aiItem = getItem("ai");
       expect(
-        within(aiItem).getByText(/ask Metabot directly in the Metabase app/),
+        within(aiItem).getByText(/ask Metabot directly in the RJ Metabase app/),
       ).toBeInTheDocument();
 
       const cta = within(screen.getByTestId("ai-cta"));
@@ -431,7 +437,7 @@ describe("Onboarding", () => {
     // tinted per color scheme. Both expose the `img` role, so this stays
     // honest if one is ever converted to the other.
     it.each<[ChecklistItemValue, string]>([
-      ["database", "Metabase data stack"],
+      ["database", "RJ Metabase data stack"],
       ["invite", 'Admin panel with the "Invite someone" button'],
       ["ai", "Connecting an AI provider in the admin settings"],
       ["query", "The three ways to query your data, each producing a chart"],
@@ -455,7 +461,7 @@ describe("Onboarding", () => {
 
       expect(
         within(learning).getByRole("heading", {
-          name: "Get the most out of Metabase",
+          name: "Get the most out of RJ Metabase",
         }),
       ).toBeInTheDocument();
       expect(
@@ -469,11 +475,14 @@ describe("Onboarding", () => {
         }),
       ).toHaveAttribute(
         "href",
-        "https://www.metabase.com/docs/latest/?utm_source=product&utm_medium=docs&utm_campaign=help&utm_content=getting-started&source_plan=oss",
+        "https://github.com/renoukhan39-bit/rj-metabase/blob/main/docs/README.md?utm_source=product&utm_medium=docs&utm_campaign=help&utm_content=getting-started&source_plan=oss",
       );
       expect(
         within(learning).getByRole("link", { name: "Learn" }),
-      ).toHaveAttribute("href", "https://www.metabase.com/learn/");
+      ).toHaveAttribute(
+        "href",
+        "https://github.com/renoukhan39-bit/rj-metabase/blob/main/docs/getting-started/start.md",
+      );
     });
 
     it("should not render the premium 'help' section", () => {
@@ -484,7 +493,7 @@ describe("Onboarding", () => {
       expect(helpSection).toBeInTheDocument();
       expect(within(helpSection).getByRole("link")).toHaveProperty(
         "href",
-        "https://www.metabase.com/help?utm_source=in-product&utm_medium=menu&utm_campaign=help&instance_version=v1",
+        "https://github.com/renoukhan39-bit/rj-metabase/issues",
       );
     });
   });

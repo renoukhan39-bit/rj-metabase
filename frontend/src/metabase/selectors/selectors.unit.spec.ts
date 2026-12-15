@@ -7,6 +7,7 @@ import {
 import {
   getDocsUrl,
   getIsPaidPlan,
+  getLearnUrl,
   getStoreUrl,
   getUpgradeUrl,
 } from "./settings";
@@ -96,6 +97,35 @@ describe("getIsPaidPlan", () => {
 //   }
 // }
 
+describe("getLearnUrl", () => {
+  it.each([
+    ["", "getting-started/start"],
+    ["unknown", "getting-started/start"],
+    [
+      "metabase-basics/getting-started/models#skip-the-sql-variables",
+      "data-modeling/models/models",
+    ],
+    [
+      "metabase-basics/querying-and-dashboards/sql-in-metabase/field-filters",
+      "questions/native-editor/field-filters",
+    ],
+    [
+      "grow-your-data-skills/learn-sql/debugging-sql/sql-syntax",
+      "troubleshooting-guide/sql",
+    ],
+    [
+      "metabase-basics/administration/administration-and-operation/making-dashboards-faster",
+      "troubleshooting-guide/db-performance",
+    ],
+  ])("links %s to an available RJ guide", (topic, guide) => {
+    expect(getLearnUrl(topic)).toBe(
+      "https://github.com/renoukhan39-bit/rj-metabase/blob/main/docs/" +
+        guide +
+        ".md",
+    );
+  });
+});
+
 describe("getDocsUrl", () => {
   it.each([
     ["abcdef1", "abcdef1"],
@@ -105,7 +135,9 @@ describe("getDocsUrl", () => {
     const state = createMockState({
       settings: createMockSettingsState({ version: { hash } }),
     });
-    expect(getDocsUrl(state, { page: "questions/start", anchor: "models" })).toBe(
+    expect(
+      getDocsUrl(state, { page: "questions/start", anchor: "models" }),
+    ).toBe(
       `https://github.com/renoukhan39-bit/rj-metabase/blob/${revision}/docs/questions/start.md#models`,
     );
   });

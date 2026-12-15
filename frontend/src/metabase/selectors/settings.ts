@@ -43,11 +43,6 @@ export const migrateToCloudGuideUrl = () =>
   // eslint-disable-next-line metabase/no-unconditional-metabase-links-render -- Only shown on Cloud during setup, before whitelabeling can be configured
   "https://www.metabase.com/docs/latest/cloud/migrate/guide";
 
-export const getLearnUrl = (path = "") => {
-  // eslint-disable-next-line metabase/no-unconditional-metabase-links-render -- This is the implementation of getLearnUrl()
-  return `https://www.metabase.com/learn/${path}`;
-};
-
 export const CROWDIN_URL = "https://crowdin.com/project/metabase-i18n";
 
 export type UtmProps = {
@@ -124,6 +119,31 @@ export const getDocsUrlForVersion = (
       : "main";
   const file = page || "README";
   return `${RJ_PROJECT_URL}/blob/${revision}/docs/${file}.md${anchor ? `#${anchor}` : ""}`;
+};
+
+// Learn articles use different paths and anchors from the guides shipped in this repository.
+const LEARN_GUIDES = new Map([
+  ["metabase-basics/getting-started/models", "data-modeling/models/models"],
+  [
+    "metabase-basics/querying-and-dashboards/sql-in-metabase/field-filters",
+    "questions/native-editor/field-filters",
+  ],
+  [
+    "grow-your-data-skills/learn-sql/debugging-sql/sql-syntax",
+    "troubleshooting-guide/sql",
+  ],
+  [
+    "metabase-basics/administration/administration-and-operation/making-dashboards-faster",
+    "troubleshooting-guide/db-performance",
+  ],
+]);
+
+export const getLearnUrl = (path = "") => {
+  const [topic] = path.split("#");
+  return getDocsUrlForVersion(
+    undefined,
+    LEARN_GUIDES.get(topic) ?? "getting-started/start",
+  );
 };
 
 interface UpgradeUrlOpts {

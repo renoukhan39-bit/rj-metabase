@@ -10,6 +10,11 @@ on:
       - "resources/frontend_client/app/assets/img/logo.svg"
       - "src/metabase/appearance/**"
       - "src/metabase/channel/email/logo.clj"
+      - "src/metabase/channel/email/*.hbs"
+      - "test/metabase/channel/template/handlebars_test.clj"
+      - "frontend/src/metabase/selectors/selectors.unit.spec.ts"
+      - "frontend/src/metabase/home/components/Onboarding/tests/common.unit.spec.tsx"
+      - "frontend/src/metabase/dashboard/components/ParameterLinkedFilters/ParameterLinkedFilters.unit.spec.tsx"
       - "docker-compose.domain.yml"
       - "bin/verify-rj-branding"
       - ".github/workflows/ci-rj-branding.yml"
@@ -36,7 +41,7 @@ jobs:
       - name: Run focused frontend tests
         run: |
           docker run --rm --entrypoint bash rj-branding:build -c \
-            'bun run test-unit-agent ClientBrandingSettingsPage.unit.spec read-brand-logo.unit.spec use-help-link.unit.spec SiteUrlWidget.unit.spec selectors/selectors.unit.spec --runInBand'
+            'bun run test-unit-agent ClientBrandingSettingsPage.unit.spec read-brand-logo.unit.spec use-help-link.unit.spec SiteUrlWidget.unit.spec selectors/selectors.unit.spec Onboarding/tests/common.unit.spec ParameterLinkedFilters.unit.spec --runInBand'
       - name: Check frontend types
         run: docker run --rm --entrypoint bash rj-branding:build -c 'bun run type-check'
       - name: Run focused appearance tests
@@ -45,4 +50,4 @@ jobs:
           docker run --rm --entrypoint bash \
             -v "$PWD/test:/app/test:ro" -v "$PWD/test_config:/app/test_config:ro" \
             -v "$PWD/test_modules:/app/test_modules:ro" -v "$PWD/test_resources:/app/test_resources:ro" \
-            rj-branding:build -c "./bin/test-agent --oss :only '[metabase.appearance.settings-test]'"
+            rj-branding:build -c "./bin/test-agent --oss :only '[metabase.appearance.settings-test metabase.channel.template.handlebars-test/setup-invitation-links-test]'"
