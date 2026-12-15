@@ -153,6 +153,24 @@ class Connectors(unittest.TestCase):
         self.connect("shopify")
         self.assertIn(b'PAID,EUR,"25,40"', self.writes[0][1])
 
+    def test_money_refresh_fails_closed_when_site_formatting_is_unreadable(self):
+        for kind in ("shopify", "meta"):
+            with self.subTest(kind=kind):
+                self.db.execute("DELETE FROM imports")
+                self.writes.clear()
+                self.separator = ",."
+                first = self.connect(kind)
+                before = dict(worker.read(self.db, first["table"]))
+                with patch("sources.fetch", return_value=(b'{"custom-formatting":null}', {})):
+                    with self.assertRaisesRegex(Invalid, "number formatting"):
+                        self.connect(kind)
+                self.assertEqual(dict(worker.read(self.db, first["table"])), before)
+                self.assertEqual(len(self.writes), 1)
+                self.assertIn(b'"25,0"' if kind == "shopify" else b'"19,50"', self.writes[0][1])
+                self.separator = ".,"
+                self.assertEqual(self.connect(kind), first)
+                self.assertIn(b'25.0' if kind == "shopify" else b'19.50', self.writes[1][1])
+
     def test_meta_uses_opaque_cursor_on_fixed_host(self):
         data = list(business.rows("meta", self.env))
         self.assertEqual(data[2][1], "120000002")

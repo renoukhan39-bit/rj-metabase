@@ -4,7 +4,7 @@ import json
 import re
 from urllib.parse import urlencode
 
-from sources import Invalid, fetch, token
+from sources import Invalid, decimal_separator, fetch, token
 
 PROVIDERS = {
     "stripe": ("Stripe charges", ["STRIPE_READ_KEY"]),
@@ -53,17 +53,6 @@ def whole(value):
 def currency(value):
     require(re.fullmatch("[a-zA-Z]{3}", text(value)))
     return value
-
-
-def decimal_separator(env):
-    # The upload parser uses the site's number formatting. A dot can be a thousands separator.
-    # The settings editor omits defaults and environment overrides. Session properties include both.
-    raw, _ = fetch(env["MB_URL"].rstrip("/") + "/api/session/properties", {}, expected_status=200)
-    formatting = json.loads(raw)["custom-formatting"]
-    separators = formatting.get("type/Number", {}).get("number_separators", ".,")
-    if separators not in (".", ".,", ",.", ", ", ".’"):
-        raise Invalid("Check the Metabase number formatting settings.")
-    return separators[0]
 
 
 def money(value, separator):

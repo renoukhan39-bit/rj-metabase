@@ -122,6 +122,10 @@ def scenario(live, provider, reader, page, kind):
     page.get_by_text("Incomplete or inconsistent", exact=False).wait_for()
     assert next(x for x in live.sync("list")["items"] if x["id"] == table) == previous
     check_rows(kind, query(live, model), day, False)
+    if kind in ("shopify", "meta"):
+        # A refresh must use the current site format while preserving the existing numeric columns.
+        live.mb("setting/custom-formatting", {"value": {}}, method="PUT", expected=204)
+        assert sources.decimal_separator(os.environ) == "."
     provider.updated, provider.failure = True, None
     assert click(page, "Refresh", title) == new
     check_rows(kind, query(live, model), day, True)
@@ -170,10 +174,10 @@ if __name__ == "__main__":
         for name in business.PROVIDERS:
             try:
                 # Exercise locale-specific CSV serialization for the two decimal money sources.
-                if name == "shopify":
+                if name in ("shopify", "meta"):
                     live.mb("setting/custom-formatting", {"value": {"type/Number": {"number_separators": ",."}}},
                             method="PUT", expected=204)
-                    assert business.decimal_separator(os.environ) == ","
+                    assert sources.decimal_separator(os.environ) == ","
                 page.set_viewport_size({"width": 390 if name in ("stripe", "meta") else 1280, "height": 850})
                 scenario(live, provider, reader_session, page, name)
             except Exception as error:

@@ -37,10 +37,10 @@ Refreshes require POST /api/table/:id/replace-csv-atomic. An unsupported driver,
 Run the following from the repository root using Python 3.12 and Google Chrome.
 
 ```sh
-python -m pip install -r services/data-sync/requirements.txt playwright==1.55.0
+python -m pip install -r services/data-sync/requirements.txt playwright==1.55.0 xlwt==1.3.0
 python -B -m unittest discover -s services/data-sync -v
 node --check services/data-sync/app.js
 python -B services/data-sync/browser.py
 ```
 
-The Business connectors workflow uses the combined branch with #20. It tests the actual browser, worker, Metabase sessions, model queries and PostgreSQL transactions. Only the four external providers and Google token exchange use synthetic responses. Before rollout, use approved test accounts to compare IDs, dates, amounts and totals with the provider dashboards. Refresh after an edit, revoke access, verify unchanged data, renew access and confirm recovery.
+The Business connectors workflow uses the combined branch with #20. It tests the actual browser, worker, Metabase sessions, model queries and PostgreSQL transactions. Only the four external providers and Google token exchange use synthetic responses. Shopify and Meta Ads use the same number formatting lookup as spreadsheets. A missing or invalid setting response stops the refresh before any write. Before rollout, use approved test accounts to compare IDs, dates, amounts and totals with the provider dashboards. Refresh after an edit, revoke access, verify unchanged data, renew access and confirm recovery.
