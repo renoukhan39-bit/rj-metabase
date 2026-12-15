@@ -47,7 +47,7 @@ const ACTION_TO_CHECK = Object.freeze({
 });
 
 function getPlan(planId) {
-  return PLANS[planId] || null;
+  return Object.hasOwn(PLANS, planId) ? PLANS[planId] : null;
 }
 
 function listPlans() {
@@ -58,7 +58,7 @@ function checkQuota(workspace, action, amount = 1) {
   const plan = getPlan(workspace.planId);
   if (!plan) return { allowed: false, upgradeRequired: true, reason: `Unknown plan: ${workspace.planId}` };
   if (workspace.status !== 'active') return { allowed: false, upgradeRequired: true, reason: `Workspace subscription status is ${workspace.status}` };
-  const rule = ACTION_TO_CHECK[action];
+  const rule = Object.hasOwn(ACTION_TO_CHECK, action) ? ACTION_TO_CHECK[action] : null;
   if (!rule) return { allowed: false, upgradeRequired: false, reason: `Unknown action: ${action}` };
   if (rule.type === 'feature') {
     const enabled = Boolean(plan.features[rule.featureKey]);
@@ -68,7 +68,7 @@ function checkQuota(workspace, action, amount = 1) {
   const limit = plan.limits[rule.limitKey];
   const current = Number(workspace.usage?.[rule.metric] || 0);
   const delta = Number(amount);
-  if (!Number.isFinite(delta) || delta < 0) return { allowed: false, upgradeRequired: false, reason: 'Invalid usage amount' };
+  if (!Number.isSafeInteger(delta) || delta < 0) return { allowed: false, upgradeRequired: false, reason: 'Invalid usage amount' };
   if (limit !== -1 && current + delta > limit) {
     return { allowed: false, upgradeRequired: true, planId: plan.id, current, limit, reason: `${plan.name} plan limit reached for ${rule.metric} (${current}/${limit}).` };
   }

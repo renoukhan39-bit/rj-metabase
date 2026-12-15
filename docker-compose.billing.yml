@@ -1,0 +1,42 @@
+services:
+  rj-metabase:
+    depends_on:
+      rj-billing:
+        condition: service_healthy
+    environment:
+      RJ_BILLING_URL: http://rj-billing:8090
+      RJ_BILLING_KEY: ${RJ_BILLING_KEY:?Set a random service key of at least 32 characters}
+      RJ_WORKSPACE_ID: ${RJ_WORKSPACE_ID:?Set the workspace slug}
+
+  rj-billing:
+    build:
+      context: .
+      dockerfile: services/rj-billing/Dockerfile
+    ports:
+      - "127.0.0.1:${RJ_BILLING_PORT:-8091}:8090"
+    environment:
+      RJ_BILLING_KEY: ${RJ_BILLING_KEY:?Set service key}
+      RJ_WORKSPACE_ID: ${RJ_WORKSPACE_ID:?Set workspace slug}
+      RJ_WORKSPACE_OWNER: ${RJ_WORKSPACE_OWNER:?Set billing email}
+      RJ_BILLING_ORIGIN: ${RJ_BILLING_ORIGIN:-http://127.0.0.1:8091}
+      RJ_METABASE_INTERNAL_URL: http://rj-metabase:8080
+      RJ_STRIPE_WEBHOOK_SECRET: ${RJ_STRIPE_WEBHOOK_SECRET:-}
+      RJ_STRIPE_API_KEY: ${RJ_STRIPE_API_KEY:-}
+      RJ_STRIPE_PRO_PRICE: ${RJ_STRIPE_PRO_PRICE:-}
+      RJ_STRIPE_BUSINESS_PRICE: ${RJ_STRIPE_BUSINESS_PRICE:-}
+      RJ_RAZORPAY_WEBHOOK_SECRET: ${RJ_RAZORPAY_WEBHOOK_SECRET:-}
+      RJ_RAZORPAY_KEY_ID: ${RJ_RAZORPAY_KEY_ID:-}
+      RJ_RAZORPAY_KEY_SECRET: ${RJ_RAZORPAY_KEY_SECRET:-}
+      RJ_RAZORPAY_PRO_PLAN: ${RJ_RAZORPAY_PRO_PLAN:-}
+      RJ_RAZORPAY_BUSINESS_PLAN: ${RJ_RAZORPAY_BUSINESS_PLAN:-}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8090/health').then(r=>process.exit(r.ok?0:1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    volumes:
+      - rj-billing-data:/app/data
+    restart: unless-stopped
+
+volumes:
+  rj-billing-data:
