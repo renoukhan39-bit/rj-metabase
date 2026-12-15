@@ -95,7 +95,7 @@ function createApp({ storePath, store = new WorkspaceStore(storePath), config = 
           ? verifyStripeSignature(raw, req.headers['stripe-signature'], config.stripe.secret)
           : verifyRazorpaySignature(raw, req.headers['x-razorpay-signature'], config.razorpay.secret);
         if (!verified) return json(401, { error: 'Invalid signature' });
-        const status = handleEvent(store, hook[1], JSON.parse(raw), req.headers['x-razorpay-event-id'], config);
+        const status = await handleEvent(store, hook[1], JSON.parse(raw), req.headers['x-razorpay-event-id'], config, send);
         return json(200, { status });
       }
       const trusted = serviceKey?.length >= 32 && equal(req.headers.authorization || '', 'Bearer ' + serviceKey);

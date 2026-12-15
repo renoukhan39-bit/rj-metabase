@@ -20,9 +20,9 @@ const url = '/api/workspaces/acme';
 const now = Math.floor(Date.now() / 1000);
 const sign = (secret, value) => crypto.createHmac('sha256', secret).update(value).digest('hex');
 
-async function server(t, { live = true, usage } = {}) {
+async function server(t, { live = true, usage, lookup, restart } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'billing-'));
-  const file = path.join(dir, 'state.json');
+  const file = restart || path.join(dir, 'state.json');
   const store = new WorkspaceStore(file);
   const calls = [];
   const send = async (url, options) => {
@@ -34,6 +34,7 @@ async function server(t, { live = true, usage } = {}) {
     }
     if (url === 'http://app:8080/api/user/current')
       return Response.json({ is_superuser: options.headers.cookie === 'admin=yes' });
+    if (options.method === 'GET') return lookup(url, options);
     calls.push({ url, ...options });
     return Response.json({ url: 'https://checkout.stripe.com/x', short_url: 'https://rzp.io/y' });
   };
@@ -199,4 +200,99 @@ test('Razorpay uses signed raw bytes, subscription notes and the event ID header
   assert.equal((await deliver('b', 'subscription.cancelled')).data.status, 'processed');
   assert.equal(store.getWorkspace('acme').planId, 'free');
   assert.equal((await deliver('c', 'subscription.activated')).data.status, 'unrelated');
+});
+
+async function tiedEvents(t, provider, lookup) {
+  const stripe = provider === 'stripe';
+  const app = await server(t, { lookup });
+  const plan = stripe ? 'pro' : 'business';
+  await app.call('/api/checkout', { provider, plan });
+  const { checkout } = app.store.getWorkspace('acme');
+  const meta = { workspaceId: 'acme', checkoutId: checkout.id };
+  const sub = stripe
+    ? { id: 'sub_1', metadata: meta, items: { data: [{ price: { id: 'price_pro' } }] } }
+    : { id: 'sub_1', notes: meta, plan_id: 'plan_b' };
+  function deliver(id, status, call = app.call, created = now) {
+    const entity = { ...sub, status };
+    if (stripe) {
+      const event = { id, created, type: 'customer.subscription.updated', data: { object: entity } };
+      const mac = sign(config.stripe.secret, now + '.' + JSON.stringify(event));
+      return call('/api/webhooks/stripe', event, { 'stripe-signature': 't=' + now + ',v1=' + mac });
+    }
+    const event = { event: 'subscription.updated', created_at: created, payload: { subscription: { entity } } };
+    return call('/api/webhooks/razorpay', event, {
+      'x-razorpay-event-id': id, 'x-razorpay-signature': sign(config.razorpay.secret, JSON.stringify(event)),
+    });
+  }
+  return { ...app, sub, deliver, plan };
+}
+
+const sixthDashboard = call => call(url + '/observe', { metric: 'dashboards', before: 5, after: 6 });
+
+for (const provider of ['stripe', 'razorpay']) {
+  for (const first of ['active', 'paused']) {
+    test(provider + ' reconciles tied events starting with ' + first + ' across restart and replay', async t => {
+      let current = 'paused';
+      const requests = [];
+      const lookup = (target, options) => {
+        requests.push({ target, ...options });
+        return Response.json({ ...sub, status: current });
+      };
+      const { sub, deliver, file, plan } = await tiedEvents(t, provider, lookup);
+      assert.equal((await deliver('first', first)).data.status, 'processed');
+      const { call, store } = await server(t, { restart: file, lookup });
+      const second = first === 'paused' ? 'active' : 'paused';
+      assert.equal((await deliver('second', second, call)).data.status, 'processed');
+      assert.equal((await deliver('second', second, call)).data.status, 'duplicate');
+      assert.equal(requests.length, 1);
+      assert.equal(requests[0].target, 'https://api.' + provider + '.com/v1/subscriptions/sub_1');
+      assert.equal(requests[0].headers.Authorization, provider === 'stripe' ? 'Bearer test'
+        : 'Basic ' + Buffer.from('test:key').toString('base64'));
+      assert.equal(requests[0].redirect, 'error');
+      assert.equal(new WorkspaceStore(file).getWorkspace('acme').planId, 'free');
+      assert.equal((await sixthDashboard(call)).status, 402);
+      current = 'active';
+      assert.equal((await deliver('resumed', 'active', call)).status, 200);
+      assert.equal(store.getWorkspace('acme').planId, plan);
+      assert.equal((await sixthDashboard(call)).status, 200);
+    });
+  }
+}
+
+test('unavailable or unrelated provider data leaves Free limits and a retryable event', async t => {
+  let response;
+  const { sub, call, deliver } = await tiedEvents(t, 'stripe', () => response());
+  await deliver('start', 'active');
+  const active = { ...sub, status: 'active' };
+  for (response of [() => new Response('', { status: 503 }), () => new Response('invalid'),
+    () => Response.json({ ...active, metadata: { ...sub.metadata, workspaceId: 'other' } }),
+    () => Response.json({ ...active, id: 'wrong' }), () => Response.json({ ...active, items: {} })]) {
+    assert.equal((await deliver('pause', 'paused')).status, 503);
+    assert.equal((await sixthDashboard(call)).status, 402);
+  }
+  response = () => Response.json(active);
+  assert.equal((await deliver('pause', 'paused')).data.status, 'processed');
+  assert.equal((await sixthDashboard(call)).status, 200);
+});
+
+test('a lookup cannot overwrite a concurrent debit or a newer cancellation', async t => {
+  let pending, started;
+  const { sub, deliver, call, store } = await tiedEvents(t, 'stripe', () => {
+    started.resolve();
+    return pending.promise;
+  });
+  await deliver('start', 'paused');
+  for (const cancel of [false, true]) {
+    started = Promise.withResolvers();
+    pending = Promise.withResolvers();
+    const result = deliver('resume-' + cancel, 'active');
+    await started.promise;
+    assert.equal((await sixthDashboard(call)).status, 402);
+    if (cancel) await deliver('cancel', 'canceled', call, now + 1);
+    else assert.equal((await call(url + '/consume', { action: 'ai_query' })).status, 200);
+    pending.resolve(Response.json({ ...sub, status: 'active' }));
+    assert.equal((await result).data.status, cancel ? 'stale' : 'processed');
+    assert.equal(store.getWorkspace('acme').usage.aiQueriesThisMonth, 1);
+    assert.equal((await sixthDashboard(call)).status, cancel ? 402 : 200);
+  }
 });

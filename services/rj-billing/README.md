@@ -29,6 +29,8 @@ The Metabot streaming route consumes a credit before starting inference. A provi
 
 The single writer atomically replaces /app/data/billing-state.json. Back up this volume with the application DB. Never share it between replicas. Recreate the app container when enabling or disabling billing so it picks up the new environment. Keep the workspace ID and billing volume across restarts to retain subscription state and credits.
 
+Grant the configured API key read access to subscriptions. Distinct events in the same second can arrive out of order. The service checks the current subscription with the provider before granting paid access in a tie. A failed lookup keeps Free limits and returns HTTP 503 for retry. Terminal cancellations revoke the checkout immediately.
+
 Run `node --test services/rj-billing/server.test.js` and `python3 -B -m unittest discover -s services/rj-billing -v` for local checks. The RJ Billing Tests workflow runs `live.py` against a disposable H2 installation and a separate PostgreSQL app database. The PostgreSQL test enables billing over existing data, races two writes, takes the test billing service offline and checks committed rows directly. Checkout and signed webhooks use test fixtures. No payments are made.
 
 ## Combine with isolated workspaces
