@@ -23,7 +23,7 @@ git rev-parse HEAD
 python3 -B .github/scripts/rj_quality/plan.py --base origin/main --body /path/to/pr.md
 ```
 
-Use Python 3.12, Bash and Git. Run the planner from a clean checkout that includes
+Use Python 3.12, Node.js 22, Bash and Git. Run the planner from a clean checkout that includes
 the current base. For a stacked PR, use the parent branch as the base. The planner
 prints the suites it would run. It does not execute them. The integration script
 requires a disposable GitHub-hosted runner, dedicated ports and temporary volumes.
@@ -87,6 +87,9 @@ two known unsafe patterns. Rendered links and populated migration recovery
 still need independent verification.
 
 Python and Node runs must be nonempty with no skipped or pending tests.
+Each Node file runs in its own process and must register a passing case using
+`node:test`. The gate reads the TAP reporter file separately from console
+output. This prevents a file containing only comments from counting as a pass.
 Jest must report the selected files, positive passes and no failures or skips.
 The Clojure runner must report the selected minimum test count, positive
 assertions and zero errors or failures. The job summary checks actual step

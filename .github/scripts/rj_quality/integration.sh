@@ -50,7 +50,7 @@ finish_stack() {
 }
 
 echo "::group::Production image and role checks"
-if includes branding || includes packs || includes alerts; then
+if includes branding || includes packs || includes alerts || includes sync; then
   docker build --target build -f Dockerfile.local -t rj-quality:build .
 fi
 docker build -f Dockerfile.local -t rj-metabase:local .
@@ -80,9 +80,11 @@ fi
 if includes branding; then
   echo "::group::Branding and HTTPS"
   bash bin/verify-rj-branding
-  frontend_tests 5 ClientBrandingSettingsPage.unit.spec read-brand-logo.unit.spec \
-    use-help-link.unit.spec SiteUrlWidget.unit.spec selectors/selectors.unit.spec
-  backend_tests 19 '[metabase.appearance.settings-test]'
+  frontend_tests 7 ClientBrandingSettingsPage.unit.spec read-brand-logo.unit.spec \
+    use-help-link.unit.spec SiteUrlWidget.unit.spec selectors/selectors.unit.spec \
+    Onboarding/tests/common.unit.spec ParameterLinkedFilters.unit.spec
+  backend_tests 20 '[metabase.appearance.settings-test
+    metabase.channel.template.handlebars-test/setup-invitation-links-test]'
   complete_suite branding
   echo "::endgroup::"
 fi
@@ -100,7 +102,8 @@ if includes alerts; then
   echo "::group::Alert configuration, evaluation and delivery"
   frontend_tests 2 --runTestsByPath frontend/src/metabase/notifications/period-change.unit.spec.ts \
     frontend/src/metabase/notifications/modals/CreateOrEditQuestionAlertModal/CreateOrEditQuestionAlertModal.unit.spec.tsx
-  backend_tests 4 '[metabase.notification.api.notification-test/period-change-configuration-test
+  backend_tests 5 '[metabase.app-db.schema-migrations-test/percentage-alert-rollback-test
+    metabase.notification.api.notification-test/period-change-configuration-test
     metabase.notification.payload.impl.card-test/period-change-eligibility-test
     metabase.notification.payload.impl.card-test/period-change-email-test
     metabase.notification.payload.impl.card-test/send-condition-dynamic-goal-test]'
@@ -155,6 +158,7 @@ if includes portals; then
 fi
 if includes sync; then
   echo "::group::File uploads, permission checks and atomic refresh"
+  backend_tests 2 '[metabase.upload.parsing-test]'
   export SYNC_ENV=/dev/null
   docker compose -p sync-test -f docker-compose.local.yml -f docker-compose.data-sync.yml build data-sync
   start_stack sync-test -f docker-compose.data-sync.yml

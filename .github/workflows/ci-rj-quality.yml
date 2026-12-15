@@ -30,6 +30,9 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
       - name: Test the gate and verify the standalone configuration
         id: policy
         run: |
@@ -63,10 +66,6 @@ jobs:
         run: |
           if [[ " $SUITES " == *" alerts "* ]]; then python3 -m pip install PyYAML==6.0.3; fi
           python3 -B .github/scripts/rj_quality/regressions.py "$SUITES"
-      - uses: actions/setup-node@v4
-        if: steps.plan.outputs.suites != ''
-        with:
-          node-version: "22"
       - name: Check workspace credentials and recovery
         id: workspaces
         if: contains(steps.plan.outputs.suites, 'workspaces')
@@ -86,7 +85,7 @@ jobs:
         if: contains(steps.plan.outputs.suites, 'ask')
         run: |
           npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts playwright@1.66.0
-          NODE_PATH="$RUNNER_TEMP/browser/node_modules" RJ_BROWSER_TEST=1 \
+          NODE_PATH="$RUNNER_TEMP/browser/node_modules" RJ_BROWSER_TEST=1 RJ_BILLING_TEST=1 \
             python3 -B .github/scripts/rj_quality/checks.py node services/ask-ai/test.mjs
       - name: Check briefing schedules, transport failures, retries and restart
         id: briefings

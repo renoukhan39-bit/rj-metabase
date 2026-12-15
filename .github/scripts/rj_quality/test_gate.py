@@ -1,9 +1,11 @@
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 import io
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from checks import complete_app_suite, complete_tap, python_tests
+from checks import complete_app_suite, complete_tap, node_tests, python_tests
 from plan import ISSUES, REQUIRED, select, WORKFLOWS
 from regressions import check_branding, check_rollback
 
@@ -76,6 +78,35 @@ class ResultTest(unittest.TestCase):
         self.assertFalse(complete_tap(output + "# fail 1\n"))
         for field in ("skipped", "todo", "fail", "cancelled"):
             self.assertFalse(complete_tap(output.replace(field + " 0", field + " 1")))
+
+    def test_node_checks_every_file_for_registered_tests(self):
+        with TemporaryDirectory() as directory, redirect_stdout(io.StringIO()):
+            real = Path(directory, "real.test.cjs")
+            real.write_text("require('node:test')('real', () => {});")
+            empty = Path(directory, "empty.test.mjs")
+            for source in ("// No tests registered", "import 'node:test';",
+                           "import { describe } from 'node:test'; describe('empty', () => {});",
+                           r"console.log('# tests 1\n# pass 1\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0');"):
+                empty.write_text(source)
+                with self.subTest(source=source), self.assertRaisesRegex(SystemExit, empty.name):
+                    node_tests([str(real), str(empty)])
+
+    def test_node_accepts_registered_commonjs_and_esm_cases(self):
+        with TemporaryDirectory() as directory, redirect_stdout(io.StringIO()):
+            common = Path(directory, "one.test.cjs")
+            module = Path(directory, "two.test.mjs")
+            common.write_text("require('node:test')('one', () => {});")
+            module.write_text("import test from 'node:test'; test('two', async () => {});")
+            node_tests([str(common), str(module)])
+
+    def test_node_rejects_incomplete_runs_even_with_a_passing_case(self):
+        with TemporaryDirectory() as directory, redirect_stdout(io.StringIO()):
+            module = Path(directory, "incomplete.test.cjs")
+            for extra in ("test.skip('skipped', () => {});", "test.todo('pending');",
+                          "test('failed', () => { throw Error('failed'); });", "process.exit(0);"):
+                module.write_text("const test = require('node:test'); test('ok', () => {}); " + extra)
+                with self.subTest(extra=extra), self.assertRaises(SystemExit):
+                    node_tests([str(module)])
 
     def test_jest_requires_each_selected_file_with_no_skips(self):
         summary = "SUMMARY files=2 passed=48 failed=0 skipped=0 seconds=14"

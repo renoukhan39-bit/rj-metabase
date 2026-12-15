@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 import unittest
 
 
@@ -56,11 +57,19 @@ def complete_app_suite(kind, output, minimum):
 
 
 def node_tests(paths):
-    run = subprocess.run(["node", "--test", "--test-reporter=tap", *paths],
-                         stdout=subprocess.PIPE, text=True)
-    print(run.stdout, end="")
-    if run.returncode or not complete_tap(run.stdout):
-        raise SystemExit("Node tests must pass with no skipped, pending or empty suites")
+    # Node's --test discovery counts a file with no registered cases as one pass.
+    # Run each module directly so only node:test creates a report. Keep ordinary
+    # console output separate and require a complete result for every file.
+    for path in paths:
+        with TemporaryDirectory() as directory:
+            report = Path(directory, "results.tap")
+            run = subprocess.run(["node", "--test-reporter=tap", f"--test-reporter-destination={report}",
+                                  "--", path], stdout=subprocess.PIPE, text=True)
+            output = report.read_text() if report.is_file() else ""
+            print(run.stdout, end="")
+            print(output, end="")
+            if run.returncode or not complete_tap(output):
+                raise SystemExit(f"{path} must register passing Node tests with no failures, skips or pending cases")
 
 
 def overlay():
