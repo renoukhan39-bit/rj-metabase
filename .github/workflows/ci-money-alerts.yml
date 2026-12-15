@@ -7,6 +7,8 @@ on:
       - "frontend/src/metabase/notifications/**"
       - "frontend/src/metabase-types/api/notification.ts"
       - "resources/migrations/2026/20261210_notification_card_change_bps.yaml"
+      - "src/metabase/app_db/custom_migrations.clj"
+      - "test/metabase/app_db/schema_migrations_test.clj"
       - "src/metabase/notification/**"
       - "src/metabase/channel/**"
       - "test/metabase/notification/**"
@@ -38,7 +40,8 @@ jobs:
           -v "$PWD/test:/app/test:ro" -v "$PWD/test_config:/app/test_config:ro"
           -v "$PWD/test_modules:/app/test_modules:ro" -v "$PWD/test_resources:/app/test_resources:ro"
           rj-money-alerts ./bin/test-agent --oss :only
-          '[metabase.notification.api.notification-test/period-change-configuration-test
+          '[metabase.app-db.schema-migrations-test/percentage-alert-rollback-test
+          metabase.notification.api.notification-test/period-change-configuration-test
           metabase.notification.payload.impl.card-test/period-change-eligibility-test
           metabase.notification.payload.impl.card-test/period-change-email-test
           metabase.notification.payload.impl.card-test/send-condition-dynamic-goal-test]'

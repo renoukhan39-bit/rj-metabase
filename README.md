@@ -61,6 +61,8 @@ On a saved question with one date column and one numeric measure, open the alert
 
 Daily, weekly, monthly, quarterly, and yearly breakouts are supported. Each check compares the two most recently completed consecutive periods in the results timezone. Each period needs one value and the earlier value must be nonzero. For negative balances, the percentage uses the magnitude of the earlier balance.
 
+Before downgrading, back up the application database and record each percentage alert, threshold, schedule and recipient. Older releases cannot represent these alerts. The downgrade stops at migration m9t3qp while any percentage alerts or thresholds remain. Remove them in the current release before retrying. Recreate them from your records after upgrading.
+
 ## Key Features
 
 - [Set up in five minutes](https://www.metabase.com/docs/latest/getting-started/setting-up-metabase) (we're not kidding), or have us [host Metabase for you](https://www.metabase.com/cloud) so you don't even need to think about it.
