@@ -38,7 +38,7 @@ jobs:
         if: hashFiles('docker-compose.billing.yml') == ''
         uses: actions/checkout@v7
         with:
-          ref: c1e9407d66ba0b8876e1354b8dfe0efd5e4bba1a
+          ref: cb2b551516888ba963aaad7d999c00ba737a3cd0
           path: billing-stack
           persist-credentials: false
           lfs: true
@@ -52,6 +52,7 @@ jobs:
             cp docker-compose.ask-ai.yml billing-stack/
             cd billing-stack
           fi
+          RJ_BILLING_TEST=1 node --test --test-name-pattern='billing service' services/ask-ai/test.mjs
           export RJ_BILLING_KEY="$(openssl rand -hex 32)"
           echo "::add-mask::$RJ_BILLING_KEY"
           docker compose -p ask-test -f docker-compose.local.yml -f docker-compose.billing.yml up -d --build

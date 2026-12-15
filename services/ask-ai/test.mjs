@@ -1,13 +1,14 @@
 import { strict as assert } from 'node:assert';
+import { createHmac, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import test from 'node:test';
 
 import { app } from './server.mjs';
 
-async function fixture(t, { credits = 1, max = 20, rows = 51 } = {}) {
+async function fixture(t, { credits = 1, max = 20, rows = 51, billing } = {}) {
   const env = {
-    RJ_BILLING_KEY: 'billing-fixture', RJ_AI_CARDS: '4,5,6', RJ_WORKSPACE_ID: 'acme',
-    RJ_METABASE_URL: 'http://mb', RJ_BILLING_URL: 'http://billing',
+    RJ_BILLING_KEY: billing?.key ?? 'billing-fixture', RJ_AI_CARDS: '4,5,6', RJ_WORKSPACE_ID: 'acme',
+    RJ_METABASE_URL: 'http://mb', RJ_BILLING_URL: billing?.url ?? 'http://billing',
     OPENAI_API_KEY: 'model-fixture', RJ_AI_ORIGIN: 'http://local',
   };
   const state = {
@@ -35,6 +36,7 @@ async function fixture(t, { credits = 1, max = 20, rows = 51 } = {}) {
       return Response.json({ id: 4, name: 'Sales', archived: state.archived });
     }
     assert.equal(options.headers.cookie, undefined);
+    if (billing && url.startsWith(billing.url + '/api/')) return fetch(url, options);
     if (url.startsWith('http://billing/api/workspaces/acme/')) {
       assert.equal(options.headers.authorization, 'Bearer billing-fixture');
       assert.deepEqual(JSON.parse(options.body), { action: 'ai_query' });
@@ -285,3 +287,66 @@ test('Chrome discards conversation and selection if the viewer loses access', br
   assert.ok(await submit.isDisabled());
   assert.equal(state.debits, 1);
 });
+
+if (process.env.RJ_BILLING_TEST === '1') {
+  test('billing service enforces the last credit, revoked access and a same-second pause', async t => {
+    const require = createRequire(import.meta.url);
+    const { createApp } = require('../rj-billing/server.js');
+    const { configuration } = require('../rj-billing/checkout.js');
+    const key = randomBytes(32).toString('hex');
+    const config = configuration({
+      RJ_WORKSPACE_ID: 'acme', RJ_WORKSPACE_OWNER: 'owner@example.org', RJ_BILLING_KEY: key,
+      RJ_BILLING_ORIGIN: 'https://billing.example.org', RJ_STRIPE_WEBHOOK_SECRET: 'fixture',
+      RJ_STRIPE_API_KEY: 'test', RJ_STRIPE_PRO_PRICE: 'price_pro',
+    });
+    let checkoutId;
+    const subscription = status => ({
+      id: 'sub_1', metadata: { workspaceId: 'acme', checkoutId }, status,
+      items: { data: [{ price: { id: 'price_pro' } }] },
+    });
+    const server = createApp({ config, send: async (url, options) => {
+      if (url === 'https://api.stripe.com/v1/subscriptions/sub_1') return Response.json(subscription('paused'));
+      assert.equal(url, 'https://api.stripe.com/v1/checkout/sessions');
+      checkoutId = options.body.get('subscription_data[metadata][checkoutId]');
+      return Response.json({ url: 'https://checkout.stripe.com/test' });
+    } });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => server.close());
+    const url = 'http://127.0.0.1:' + server.address().port;
+    const request = (path, body) => fetch(url + '/api/' + path, {
+      method: 'POST', headers: { authorization: 'Bearer ' + key }, body: JSON.stringify(body),
+    });
+    const created = Math.floor(Date.now() / 1000);
+    async function deliver(id, status) {
+      const body = JSON.stringify({ id, created, type: 'customer.subscription.updated', data: { object: subscription(status) } });
+      const mac = createHmac('sha256', config.stripe.secret).update(created + '.' + body).digest('hex');
+      const response = await fetch(url + '/api/webhooks/stripe', {
+        method: 'POST', headers: { 'stripe-signature': 't=' + created + ',v1=' + mac }, body,
+      });
+      assert.equal((await response.json()).status, 'processed');
+    }
+
+    const { post, get, state } = await fixture(t, { billing: { key, url } });
+    const remaining = async () => (await (await get('credits')).json()).remaining;
+    assert.equal((await request('workspaces/acme/consume', { action: 'ai_query', amount: 19 })).status, 200);
+    state.denied = true;
+    assert.equal((await post()).status, 403);
+    assert.equal(await remaining(), 1);
+    state.denied = false;
+    assert.deepEqual((await Promise.all([post(), post()])).map(r => r.status).sort(), [200, 402]);
+    assert.equal(state.prompts.length, 1);
+    assert.equal((await request('checkout', { provider: 'stripe', plan: 'pro' })).status, 200);
+    await deliver('activation', 'active');
+    assert.equal(await remaining(), 480);
+    state.model = 'offline';
+    const failure = await post();
+    assert.equal(failure.status, 502);
+    assert.equal((await failure.json()).charged, true);
+    assert.equal(await remaining(), 479);
+    await deliver('pause', 'paused');
+    await deliver('delayed', 'active');
+    assert.equal(await remaining(), 0);
+    assert.equal((await post()).status, 402);
+    assert.equal(state.prompts.length, 2);
+  });
+}
