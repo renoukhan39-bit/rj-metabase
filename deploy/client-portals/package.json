@@ -1,0 +1,13 @@
+{
+  "name": "rj-metabase-client-portals",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "files": ["server.mjs", "config.mjs", "public", "portals.example.json"],
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test test/*.test.mjs",
+    "build": "npm pack --ignore-scripts"
+  }
+}
