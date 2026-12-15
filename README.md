@@ -24,6 +24,13 @@ On Windows, use Docker Desktop with the WSL 2 backend and enable integration
 for your Linux distribution. Clone and run Compose in the distribution's Linux
 filesystem, then open the same localhost address from Windows.
 
+### Host multiple customer workspaces
+
+Use the [workspace deployment guide](deploy/workspaces/README.md) to host several
+businesses in one Compose project. Each business gets an HTTPS hostname, a
+Metabase process, and a PostgreSQL application database for its users, connected
+databases, dashboards, and settings.
+
 ### Native development
 
 Use Temurin JDK 25.0.3+9, Clojure CLI 1.12.7.1681, Node.js 22.23.4, Bun 1.3.14,
