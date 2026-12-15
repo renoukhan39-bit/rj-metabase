@@ -1,4 +1,5 @@
 import userEvent from "@testing-library/user-event";
+import fetchMock from "fetch-mock";
 
 import {
   setupAutoDashboardEndpoints,
@@ -26,7 +27,13 @@ const TEST_DATABASE_WITH_ACTIONS = createMockDatabase({
   settings: { "database-enable-actions": true },
 });
 
-const setup = async (mockDashboard: Dashboard = createMockDashboard()) => {
+interface SetupOpts {
+  mockDashboard?: Dashboard;
+}
+
+const setup = async ({
+  mockDashboard = createMockDashboard(),
+}: SetupOpts = {}) => {
   const dashboardId = mockDashboard.id;
 
   setupAutoDashboardEndpoints(
@@ -61,15 +68,15 @@ const setup = async (mockDashboard: Dashboard = createMockDashboard()) => {
 describe("AutomaticDashboardApp", () => {
   it("links to each compatible dashboard pack from the table X-ray", async () => {
     const url = "/auto/dashboard/table/1/rule/TransactionTable/RetailSales";
-    await setup(
-      createMockDashboard({
+    await setup({
+      mockDashboard: createMockDashboard({
         related: {
           "dashboard-packs": [
             { title: "Retail sales for Orders", description: "", url },
           ],
         },
       }),
-    );
+    });
     const sidebar = within(screen.getByRole("complementary"));
     expect(
       sidebar.getByRole("heading", { name: "Dashboard packs" }),
@@ -78,6 +85,40 @@ describe("AutomaticDashboardApp", () => {
       sidebar.getByRole("link", { name: "Retail sales for Orders" }),
     ).toHaveAttribute("href", url);
   });
+
+  it.each([204, 403, 500])(
+    "shows a failed save for HTTP %i and lets the user retry",
+    async (status) => {
+      const mockDashboard = createMockDashboard({
+        name: "Retail sales for Orders",
+      });
+      await setup({ mockDashboard });
+      fetchMock.modifyRoute("auto-dashboard-save", {
+        response:
+          status === 204
+            ? { status }
+            : { status, body: { message: "Could not save dashboard" } },
+      });
+
+      const header = within(screen.getByTestId("automatic-dashboard-header"));
+      await userEvent.click(header.getByRole("button", { name: "Save this" }));
+      const result = await header.findByText(/^(Saved|Save failed)$/);
+      expect(result).toHaveTextContent("Save failed");
+      expect(
+        header.queryByRole("link", { name: "See it" }),
+      ).not.toBeInTheDocument();
+
+      fetchMock.modifyRoute("auto-dashboard-save", { response: mockDashboard });
+      await userEvent.click(result);
+      expect(
+        await header.findByRole("button", { name: "Saved" }),
+      ).toBeDisabled();
+      expect(header.getByRole("link", { name: "See it" })).toHaveAttribute(
+        "href",
+        `/dashboard/${mockDashboard.id}-retail-sales-for-orders`,
+      );
+    },
+  );
 
   it("Shows 'See it' link next to Save button when dashboard is saved", async () => {
     const { dashboardId } = await setup();

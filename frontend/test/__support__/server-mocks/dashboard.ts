@@ -175,7 +175,9 @@ export function setupAutoDashboardEndpoints(
     `path:/api/automagic-dashboards/table/${dashboard.id}/query_metadata`,
     metadata,
   );
-  fetchMock.post(`path:/api/dashboard/save`, dashboard);
+  fetchMock.post(`path:/api/dashboard/save`, dashboard, {
+    name: "auto-dashboard-save",
+  });
 }
 
 export function setupDashboardCreateEndpoint(dashboard: Partial<Dashboard>) {
