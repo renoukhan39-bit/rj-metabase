@@ -71,10 +71,11 @@ def start_worker(restart=False):
     raise AssertionError("Worker did not start")
 
 
-def workbook(ext):
+def workbook(ext, rows=None):
     if ext == "csv":
         return INITIAL
-    rows = [["region", "amount"], ["North", 12], ["South", 31]]
+    if rows is None:
+        rows = [["region", "amount"], ["North", 12], ["South", 31]]
     content = io.BytesIO()
     if ext == "xlsx":
         book = openpyxl.Workbook()
@@ -228,6 +229,22 @@ def check_files(items, restricted):
     print("All formats retried on stable table/model IDs, dashboard, indexes and grants verified")
 
 
+def check_decimal_imports():
+    previous = mb("session/properties")["custom-formatting"]
+    try:
+        mb("setting/custom-formatting", {"value": {"type/Number": {"number_separators": ",."}}},
+           method="PUT", expected=204)
+        assert sources.decimal_separator(os.environ) == ","
+        for ext in ("xls", "xlsx"):
+            item = sync(f"file?ext={ext}&name=decimal_{ext}", workbook(ext, [["region", "amount"], ["North", 12.34]]))
+            check_model(item["model"], [("North", 12.34)])
+            sync(f"file?ext={ext}&id=" + str(item["table"]), workbook(ext, [["region", "amount"], ["East", -0.05]]))
+            check_model(item["model"], [("East", -0.05)])
+    finally:
+        mb("setting/custom-formatting", {"value": previous}, method="PUT", expected=204)
+    print("Excel decimals preserved on create and refresh with comma-decimal formatting")
+
+
 def check_sheets():
     """Only the two Google hosts use fixtures. Uploads, API key, DB, model and SQLite are real."""
     fetch = sources.fetch
@@ -314,7 +331,8 @@ if __name__ == "__main__":
         # Report independent failures together, even if one source type fails its assertions.
         failures = []
         for name, scenario in [("control", compare_native_refresh), ("sheets", check_sheets),
-                               ("files", lambda: check_files(drops(), restricted_key))]:
+                               ("files", lambda: check_files(drops(), restricted_key)),
+                               ("decimals", check_decimal_imports)]:
             try:
                 scenario()
             except Exception as error:

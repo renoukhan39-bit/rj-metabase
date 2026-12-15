@@ -1,6 +1,7 @@
 """Convert tabular sources into the same bounded CSV format for Metabase uploads."""
 import csv
 import datetime
+from decimal import Decimal
 import io
 import json
 import os
@@ -107,7 +108,38 @@ def file_rows(ext, content):
         raise Invalid("Choose a CSV, XLS or XLSX file.")
 
 
+def decimal_separator(env):
+    # Session properties include effective defaults and environment overrides used by the upload parser.
+    raw, _ = fetch(env["MB_URL"].rstrip("/") + "/api/session/properties", {}, expected_status=200)
+    try:
+        formatting = json.loads(raw)["custom-formatting"]
+        separators = formatting.get("type/Number", {}).get("number_separators", ".,")
+    except (ValueError, KeyError, TypeError, AttributeError) as error:
+        raise Invalid("Could not read the Metabase number formatting settings.") from error
+    if separators not in (".", ".,", ",.", ", ", ".’"):
+        raise Invalid("Check the Metabase number formatting settings.")
+    return separators[0]
+
+
 def csv_data(rows):
+    separator = None
+
+    def cell(value):
+        nonlocal separator
+        if isinstance(value, datetime.date):
+            return value.isoformat()
+        if isinstance(value, float):
+            number = Decimal(str(value))
+            if not number.is_finite():
+                raise Invalid("A spreadsheet number is not finite.")
+            if separator is None:
+                separator = decimal_separator(os.environ)
+            return format(number, "f").replace(".", separator)
+        # The upload parser treats columns of bare 0/1 as Boolean. Keep true Booleans and text intact.
+        if type(value) is int and value in (0, 1):
+            return "0" + str(value)
+        return value
+
     out = io.StringIO(newline="")
     writer = csv.writer(out)
     headers, count = [], 0
@@ -124,7 +156,7 @@ def csv_data(rows):
             continue
         if len(row) > len(headers) or count >= MAX_ROWS:
             raise Invalid("A row is wider than the header or the data exceeds 100,000 rows.")
-        cells = [v.isoformat() if isinstance(v, datetime.date) else v for v in row]
+        cells = [cell(value) for value in row]
         writer.writerow(cells + [None] * (len(headers) - len(row)))
         count += 1
         if out.tell() > LIMIT:

@@ -165,3 +165,56 @@ class Sync(unittest.TestCase):
         for _ in range(2):
             with self.assertRaises(sources.Invalid):
                 sources.get_rows(source, env)
+
+    @patch("sources.fetch")
+    def test_typed_spreadsheet_cells_follow_the_upload_locale(self, fetch):
+        import csv
+        import xlwt
+
+        rows = [["amount", "count", "flag", "text"], [12.34, 0, True, "12.34"], [-0.05, 1, False, "1,23"]]
+        book = openpyxl.Workbook()
+        xls = xlwt.Workbook()
+        sheet = xls.add_sheet("Sales")
+        for index, row in enumerate(rows):
+            book.active.append(row)
+            for column, value in enumerate(row):
+                sheet.write(index, column, value)
+        for ext, workbook in [("xlsx", book), ("xls", xls)]:
+            stream = io.BytesIO()
+            workbook.save(stream)
+            for separators in (".", ".,", ",.", ", ", ".’"):
+                with self.subTest(ext=ext, separators=separators):
+                    fetch.reset_mock()
+                    number = {"number_separators": separators}
+                    fetch.return_value = json.dumps({"custom-formatting": {"type/Number": number}}).encode(), {}
+                    data = sources.csv_data(sources.file_rows(ext, stream.getvalue()))[2]
+                    self.assertEqual(list(csv.reader(io.StringIO(data.decode()))), [
+                        rows[0], ["12" + separators[0] + "34", "00", "True", "12.34"],
+                        ["-0" + separators[0] + "05", "01", "False", "1,23"]])
+                    fetch.assert_called_once_with("http://mb/api/session/properties", {}, expected_status=200)
+
+    @patch("worker.upload", return_value=(12, 20))
+    @patch("sources.fetch")
+    def test_sheet_refresh_uses_current_format_and_never_uploads_after_bad_settings(self, fetch, upload):
+        data = {"spreadsheet": "01234567890", "range": "Sales!A1:B10", "name": "Sales", "interval": 3600}
+        source = [(b'{"access_token":"token"}', {}), (b'{"values":[["amount"],[12.34],[1e-7]]}', {})]
+        with patch.dict(os.environ, GOOGLE_CLIENT_ID="id", GOOGLE_CLIENT_SECRET="secret", GOOGLE_REFRESH_TOKEN="offline"):
+            fetch.side_effect = source + [(b'{"custom-formatting":{}}', {})]
+            worker.dispatch(self.db, "/data-sync/api/sheets", {}, json.dumps(data))
+            self.assertEqual(upload.call_args.args[1], b'amount\r\n12.34\r\n0.0000001\r\n')
+            fetch.side_effect = source + [(b'{"custom-formatting":{"type/Number":{"number_separators":",."}}}', {})]
+            worker.refresh(self.db, worker.read(self.db, 12))
+            self.assertEqual(upload.call_args.args[1:], (b'amount\r\n"12,34"\r\n"0,0000001"\r\n', 12))
+            before = dict(worker.read(self.db, 12))
+            for raw in (b'{}', b'{"custom-formatting":null}', b'{"custom-formatting":{"type/Number":{"number_separators":"?"}}}'):
+                fetch.side_effect = source + [(raw, {})]
+                with self.assertRaises(sources.Invalid):
+                    worker.refresh(self.db, worker.read(self.db, 12))
+            self.assertEqual(upload.call_count, 2)
+            self.assertEqual(dict(worker.read(self.db, 12)), before)
+
+    @patch("sources.fetch")
+    def test_csv_values_are_already_text(self, fetch):
+        raw = b'amount,count\r\n12.34,1\r\n"12,34",0\r\n'
+        self.assertEqual(sources.csv_data(sources.file_rows("csv", raw))[2], raw)
+        fetch.assert_not_called()

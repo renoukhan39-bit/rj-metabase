@@ -20,6 +20,8 @@ Drop a UTF-8 comma-delimited file or XLS/XLSX workbook. The first sheet and cach
 
 Choose manual, hourly or daily refresh. Automatic refreshes replace the entire selected range. The scheduler checks every minute and retries failures after 15 minutes. Switch to manual to pause. Back up the volume containing model IDs, table IDs, schedules, spreadsheet IDs and ranges.
 
+For Excel and Google Sheets, numeric cells use the site's decimal separator at import and refresh. A failed settings lookup stops the upload. CSV and text cells keep their original contents, so use the site's number format in CSV files. If a previous import treated decimals as thousands, compare it with the source and reimport into a new table if the existing column type cannot store fractions.
+
 The maximum is 100,000 data rows, 250 columns and 12 MiB of CSV output. Blank rows are skipped. Empty results, changed headers and changes that require altering column types stop replacement. Review source types before importing. Create a new import for an intentional schema change.
 
 ## Failure and recovery
@@ -35,7 +37,7 @@ A lost response, metadata sync failure or worker crash can occur after PostgreSQ
 Use Python 3.12. From the repository root run the following commands.
 
 ```sh
-python -m pip install -r services/data-sync/requirements.txt playwright==1.55.0
+python -m pip install -r services/data-sync/requirements.txt playwright==1.55.0 xlwt==1.3.0
 python -B -m unittest discover -s services/data-sync -v
 python -B services/data-sync/browser.py
 ```
