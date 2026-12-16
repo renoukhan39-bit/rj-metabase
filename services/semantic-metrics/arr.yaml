@@ -1,0 +1,15 @@
+version: 1
+semantic_models:
+  - name: subscriptions
+    measures:
+      - name: recurring_cents
+        agg: sum
+        expr: annual_cents
+metrics:
+  - name: arr
+    label: Annual recurring revenue (cents)
+    type: simple
+    type_params:
+      measure: recurring_cents
+    filter:
+      status: active
