@@ -35,8 +35,8 @@ def section(text, heading):
 def evidence(body, head):
     text = "\n".join(visible_text(body))
     prose = re.sub(r"`[^`\n]*`", "", text)
-    if re.search(rf"(?i)\b{CLOSE}:?\s+{LOCAL}1\b", prose):
-        raise ValueError("Keep the master tracker open. Use Refs #1.")
+    if tracker := re.search(rf"(?i)\b{CLOSE}:?\s+{LOCAL}(1|24|25)\b", prose):
+        raise ValueError(f"Keep the master tracker open. Use Refs #{tracker[1]}.")
     links = LINK.findall(prose)
     if len(links) != 1:
         raise ValueError("Use one standalone issue line, e.g. Closes #8 or Refs #1 for maintenance.")

@@ -32,6 +32,8 @@ Keep customer data, recipient addresses, credentials and tokens out of test outp
 ## What to put in the description
 
 Use one standalone issue link, such as `Closes #8` or `Refs #1` for maintenance.
+Use `Refs #24` or `Refs #25` for a feature tracked directly on those roadmaps.
+Closing keywords are reserved for standalone issues.
 Complete the three-column table under `### Requirements and dependencies`.
 Describe how to reproduce and verify the result. This example illustrates the
 format of the last two required sections. Replace all values with real observations.

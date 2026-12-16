@@ -44,6 +44,16 @@ class EvidenceTest(unittest.TestCase):
             with self.subTest(link=link), self.assertRaises(ValueError):
                 evidence(BODY.replace("Closes #8", link), HEAD)
 
+    def test_roadmap_references_cannot_close_any_tracker(self):
+        for number in (1, 24, 25):
+            reference = BODY.replace("Closes #8", f"Refs #{number}")
+            self.assertEqual(evidence(reference, HEAD), (number, False))
+            for link in (f"Closes #{number}", f"Refs #8\nAlso fixes: #{number}.",
+                         f"Refs #8\nResolves https://github.com/renoukhan39-bit/rj-metabase/issues/{number}"):
+                with self.subTest(link=link), self.assertRaisesRegex(ValueError, "tracker"):
+                    evidence(BODY.replace("Closes #8", link), HEAD)
+        self.assertEqual(evidence(BODY.replace("#8", "#250"), HEAD), (250, True))
+
     def test_stale_or_missing_revision_and_environment(self):
         for text in ("", "- Tested `abc1234`", "- Tested `deadbee` on Linux", "- Tested `abc1234` on <environment>"):
             with self.subTest(line=text), self.assertRaises(ValueError):
