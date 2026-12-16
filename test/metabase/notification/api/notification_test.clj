@@ -1622,5 +1622,13 @@
         (is (=? {:change_bps 126 :send_condition "change_up"}
                 (:payload (mt/user-http-request :crowberto :put 200 url (assoc-in saved [:payload :change_bps] 126)))))
         (is (= 126 (get-in (mt/user-http-request :crowberto :get 200 url) [:payload :change_bps])))
+        (testing "a client can restore an ordinary alert without retaining a downgrade blocker"
+          (let [ordinary (-> saved
+                             (assoc-in [:payload :send_condition] "has_result")
+                             (update :payload dissoc :change_bps))]
+            (mt/user-http-request :crowberto :put 200 url ordinary)
+            (let [payload (:payload (mt/user-http-request :crowberto :get 200 url))]
+              (is (= "has_result" (:send_condition payload)))
+              (is (nil? (:change_bps payload))))))
         (doseq [invalid [nil 0 -1 1.5 2147483648]]
           (is (some? (create! 400 (assoc-in request [:payload :change_bps] invalid)))))))))

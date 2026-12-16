@@ -554,9 +554,18 @@
    [:created_at      {:optional true} RowTimestamp]
    [:updated_at      {:optional true} RowTimestamp]])
 
+(defn- percentage-alert? [condition]
+  (contains? #{:change_up :change_down} (keyword condition)))
+
 (defn- valid-change-threshold? [{:keys [send_condition change_bps]}]
-  (or (not (#{:change_up :change_down} (keyword send_condition)))
-      (some? change_bps)))
+  (or (not (percentage-alert? send_condition)) (some? change_bps)))
+
+(defn- clear-unused-threshold [payload]
+  ;; A client switching to an ordinary alert can omit change_bps. Clear the stored
+  ;; value too, otherwise the downgrade guard will still see a percentage alert.
+  (if (and (:send_condition payload) (not (percentage-alert? (:send_condition payload))))
+    (assoc payload :change_bps nil)
+    payload))
 
 (defn- validate-change-threshold [schema]
   [:and schema [:fn {:error/message "A percentage change alert requires a threshold in basis points."}
@@ -579,9 +588,9 @@
 
 (t2/define-before-insert :model/NotificationCard
   [instance]
-  (merge {:send_condition :has_result
-          :send_once      false}
-         instance))
+  (clear-unused-threshold (merge {:send_condition :has_result
+                                  :send_once      false}
+                                 instance)))
 
 ;; ------------------------------------------------------------------------------------------------;;
 ;;                                          Update Spec                                            ;;
@@ -1088,7 +1097,7 @@
   "Make the NotificationCard `existing` the payload `new`: delete it when there is none, insert it when there was none or
   it has another id, update it when its columns differ."
   [existing new]
-  (let [columns (select-keys new card-update-columns)]
+  (let [columns (clear-unused-threshold (select-keys new card-update-columns))]
     (when (and new (not (valid-change-threshold? (merge existing columns))))
       (throw (ex-info (tru "A percentage change alert requires a threshold in basis points.") {:status-code 400})))
     (cond

@@ -393,9 +393,7 @@ export const CreateOrEditQuestionAlertModal = ({
                       ...notification.payload,
                       card_id: notification.payload?.card_id ?? questionId,
                       send_condition: value,
-                      change_bps: isChangeTrigger(value)
-                        ? threshold
-                        : null,
+                      change_bps: isChangeTrigger(value) ? threshold : null,
                       send_once: false,
                     },
                   });
@@ -420,7 +418,9 @@ export const CreateOrEditQuestionAlertModal = ({
                       ...notification,
                       payload: {
                         ...notification.payload,
-                        change_bps: parseChangePercent(event.currentTarget.value),
+                        change_bps: parseChangePercent(
+                          event.currentTarget.value,
+                        ),
                       },
                     });
                   }
