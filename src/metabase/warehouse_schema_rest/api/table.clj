@@ -469,6 +469,28 @@
                 :file     (:tempfile file)
                 :action   :metabase.upload/replace}))
 
+(mr/def ::atomic-csv-response
+  "The upload handler returns a Ring error response when an atomic refresh is rejected."
+  [:or {:openapi/response {:status "204", :description "No content"}}
+   ::api/generic-204-no-content
+   [:map {:closed true}
+    [:status [:int {:min 400, :max 599}]]
+    [:body [:map {:closed true} [:message :string]]]]])
+
+(api.macros/defendpoint :post "/:id/replace-csv-atomic" :- ::atomic-csv-response
+  "Replace the rows of an uploaded table in one warehouse transaction. Requires the same permissions
+  and multipart limits as replace-csv. Reject empty data, schema changes and unsupported drivers."
+  {:multipart {:max-file-size  upload/max-upload-size-bytes
+               :max-file-count upload/max-upload-part-count}}
+  [{:keys [id]} :- [:map {:closed true}
+                    [:id ms/PositiveInt]]
+   _query-params
+   {:keys [file]} :- CsvUploadParts]
+  (update-csv! {:table-id id
+                :filename (:filename file)
+                :file     (:tempfile file)
+                :action   :metabase.upload/replace-atomic}))
+
 (defn- sync-schema-async!
   [table user-id]
   (events/publish-event! :event/table-manual-sync {:object table :user-id user-id})

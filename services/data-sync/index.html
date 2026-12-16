@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Data sync · RJ Metabase</title><link rel="stylesheet" href="/data-sync/style.css"></head>
+<body><main><strong>RJ Metabase</strong><h1>Bring in your data</h1>
+<p>Imports create a model in your workspace's uploads collection. The first row must contain unique column names.</p>
+<div class="grid"><form id="files"><h2>Excel or CSV</h2>
+<label class="drop">Drop your file here or select one<input type="file" accept=".csv,.xlsx,.xls" required></label>
+<p>Up to 12 MiB. Excel uses the first worksheet.</p>
+<label>Destination<select id="destination"><option value="">New table</option></select></label>
+<button>Upload file</button></form>
+<form id="sheets"><h2>Google Sheets</h2>
+<label>Spreadsheet URL or ID<input name="spreadsheet" required></label>
+<label>Range<input name="range" placeholder="Sales!A1:F100" required></label>
+<label>Table name<input name="name" maxlength="100" required></label>
+<label>Refresh<select name="interval"><option value="0">Manually</option><option value="3600">Hourly</option><option value="86400">Daily</option></select></label>
+<button>Connect sheet</button></form></div>
+<p role="status" aria-live="polite"></p>
+<h2>Imported tables</h2><section id="imports"></section>
+</main><script src="/data-sync/app.js"></script></body></html>

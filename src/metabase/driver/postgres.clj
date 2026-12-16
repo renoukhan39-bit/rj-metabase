@@ -1352,9 +1352,10 @@
        (map sanitize-value)
        (str/join "\t")))
 
-(defmethod driver/insert-into! :postgres
-  [driver db-id table-name column-names values]
-  (jdbc/with-db-transaction [conn (sql-jdbc.conn/db->pooled-connection-spec (driver.u/lib-database db-id))]
+(defn- copy-rows!
+  [driver db-id table-name column-names values replace?]
+  (jdbc/with-db-transaction [conn (sql-jdbc.conn/db->pooled-connection-spec (driver.u/lib-database db-id))
+                             (if replace? {:isolation :read-committed} {})]
     (let [copy-manager (CopyManager. (.unwrap ^Connection (:connection conn) PgConnection))
           dialect      (sql.qp/quote-style driver)
           [sql & _] (sql/format {::copy       (keyword table-name)
@@ -1366,12 +1367,32 @@
           ;; little faster but not by much (3.63m), and 10,000 threw an error:
           ;;     PreparedStatement can have at most 65,535 parameters
           chunks (partition-all (or driver/*insert-chunk-rows* 1000) values)]
+      (when replace?
+        ;; Block concurrent writers but allow readers to see the previous committed rows. DELETE preserves
+        ;; older snapshots and the table's identity. Every COPY below uses this same transaction and connection.
+        (let [table (with-quoting driver (sql/format-entity (keyword table-name)))]
+          (jdbc/execute! conn ["SET LOCAL lock_timeout = '15s'"])
+          (jdbc/execute! conn [(str "LOCK TABLE " table " IN SHARE ROW EXCLUSIVE MODE")])
+          (jdbc/execute! conn [(str "DELETE FROM " table)])))
       (doseq [chunk chunks]
         (let [tsvs (->> chunk
                         (map row->tsv)
                         (str/join "\n")
-                        (StringReader.))]
-          (.copyIn copy-manager ^String sql tsvs))))))
+                        (StringReader.))
+              copied (.copyIn copy-manager ^String sql tsvs)]
+          (when (and replace? (not= copied (count chunk)))
+            (throw (ex-info (tru "The database did not accept every uploaded row.") {:status-code 422}))))))))
+
+(defmethod driver/insert-into! :postgres
+  [driver db-id table-name column-names values]
+  (copy-rows! driver db-id table-name column-names values false))
+
+(defmethod driver/replace-rows-atomically! :postgres
+  [driver db-id table-name column-names values]
+  ;; Drivers derived from Postgres can have different locking and COPY semantics.
+  (when-not (= driver :postgres)
+    (throw (ex-info (tru "This driver does not support atomic upload replacement.") {:status-code 422})))
+  (copy-rows! driver db-id table-name column-names values true))
 
 (defmethod sql-jdbc.sync/current-user-table-privileges :postgres
   [_driver conn-spec & {:as _options}]
