@@ -32,3 +32,15 @@
           (is (zero? mistakes)
               (format "%d/%d concurrent parses of \"241\" threw or returned the wrong value"
                       mistakes (* n-threads n-iters))))))))
+
+(deftest ^:parallel spreadsheet-number-parsing-test
+  (testing "typed spreadsheet values retain numeric types and magnitude across upload locales"
+    (doseq [separators ["." ".," ",." ", " ".’"]]
+      (let [settings {:number-separators separators}
+            rows     [[(str "12" (first separators) "34") "00" "True"]
+                      [(str "-0" (first separators) "05") "01" "False"]]
+            types    (upload-types/column-types-from-rows settings nil rows)
+            parsers  (mapv #(upload-parsing/upload-type->parser % settings) types)]
+        (is (= [::upload-types/float ::upload-types/int ::upload-types/boolean] types))
+        (is (= [[12.34 0 true] [-0.05 1 false]]
+               (mapv (fn [row] (mapv (fn [parse-cell cell] (parse-cell cell)) parsers row)) rows)))))))
