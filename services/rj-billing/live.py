@@ -111,6 +111,34 @@ usage = request(billing, headers=auth)["workspace"]["usage"]
 assert usage == {"users": 3, "databases": 1, "dashboards": 5, "aiQueriesThisMonth": 20}, usage
 print("Verified persisted capacity, refusals, rollback and recovery", usage)
 
+# Save an actual retail pack into the final slot. A second save must roll back
+# both the new dashboard and the questions created in the same transaction.
+orders = next(table for table in request(app + "/table", headers=headers)
+              if table["name"].upper() == "ORDERS" and table["db"]["is_sample"])
+preview = request(app + f"/automagic-dashboards/table/{orders['id']}/rule/TransactionTable/RetailSales",
+                  headers=headers)
+assert any((tile.get("card") or {}).get("name") == "Total sales" for tile in preview["dashcards"])
+request(app + f"/dashboard/{ids[-1]}", {"archived": True}, headers, method="PUT")
+assert used() == 4
+saved = request(app + "/dashboard/save", preview, headers)
+assert used() == 5
+reopened = request(app + f"/dashboard/{saved['id']}", headers=headers)
+total = next(tile["card"] for tile in reopened["dashcards"] if (tile.get("card") or {}).get("name") == "Total sales")
+result = request(app + f"/card/{total['id']}/query", {"parameters": [], "ignore_cache": True}, headers)
+assert result["status"] == "completed" and result["data"]["rows"][0][0] > 0
+
+
+def saved_ids():
+    return {kind: {row["id"] for row in request(app + "/" + kind, headers=headers)}
+            for kind in ("dashboard", "card")}
+
+
+before = saved_ids()
+assert saved["id"] in before["dashboard"]
+request(app + "/dashboard/save", preview, headers, expected=402)
+assert used() == 5 and saved_ids() == before
+print("Verified the last dashboard slot, saved metric and refused pack rollback")
+
 # Only the disposable runner has the prebuilt test images and an isolated Docker host.
 if os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("GITHUB_WORKFLOW") == "RJ Billing Tests":
     from postgres_live import verify_postgres

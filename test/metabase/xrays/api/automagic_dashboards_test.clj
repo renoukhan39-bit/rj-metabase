@@ -135,6 +135,21 @@
                 (is (=? {:id (u/the-id saved-dashboard)}
                         (mt/user-http-request :crowberto :get 200 (format "dashboard/%d" (u/the-id saved-dashboard)))))))))))))
 
+(defn- verify-pack-result! [title result]
+  (is (= "completed" (:status result)))
+  ;; Totals calculated directly from test-data.edn, independent of the generated queries.
+  ;; For weekly users count distinct [Sunday of week, user_id] pairs across the fixture.
+  (when-let [expected ({"Total sales"           1510617.70
+                        "Total transactions"    18760
+                        "Units sold"            69540
+                        "Signups per month"     2500
+                        "Events per week"       1000
+                        "Weekly active users"   795} title)]
+    (let [values (map last (get-in result [:data :rows]))]
+      (is (seq values))
+      (is (every? number? values))
+      (is (< (abs (- (reduce + values) expected)) 0.005)))))
+
 (defn- verify-saved-pack! [preview]
   (let [saved       (mt/user-http-request :crowberto :post 200 "dashboard/save" preview)
         reopened    (mt/user-http-request :crowberto :get 200 (format "dashboard/%d" (:id saved)))
@@ -142,31 +157,36 @@
     (is (= (:name preview) (:name reopened)))
     (is (= (frequencies (keep (comp :name :card) (:dashcards preview)))
            (frequencies (map :name saved-cards))))
-    (is (every? pos-int? (map :id saved-cards)))))
+    (is (every? pos-int? (map :id saved-cards)))
+    (doseq [{:keys [id name]} saved-cards]
+      (testing (str "reopened " name)
+        (verify-pack-result! name (mt/user-http-request :crowberto :post 202 (format "card/%d/query" id)
+                                                        {:parameters [] :ignore_cache true}))))))
 
 (deftest dashboard-packs-test
-  (mt/dataset test-data
-    (with-rollback-only-transaction
-      (doseq [[table expected-packs] [[:orders {"Retail sales for Orders"     "Total sales"
-                                                "Order operations for Orders" "Units sold"}]
-                                      [:people {"Customer acquisition for People" "Signups per month"}]
-                                      [:checkins {"Product engagement for Checkins" "Weekly active users"}]
-                                      [:products {}]
-                                      [:users {}]]]
-        (testing (name table)
-          (let [xray  (mt/user-http-request :crowberto :get 200 (format "automagic-dashboards/table/%d" (mt/id table)))
-                packs (-> xray :related :dashboard-packs)]
-            (is (= (set (keys expected-packs)) (set (map :title packs))))
-            (doseq [{:keys [title url]} packs]
-              (let [path    (str/replace-first url "/auto/dashboard/" "automagic-dashboards/")
-                    preview (mt/user-http-request :crowberto :get 200 path)
-                    cards   (keep :card (:dashcards preview))]
-                (is (= title (:name preview)))
-                (is (some #{(expected-packs title)} (map :name cards)))
-                (doseq [{:keys [name dataset_query]} cards]
-                  (testing name
-                    (is (= "completed" (:status (mt/user-http-request :crowberto :post 202 "dataset" dataset_query))))))
-                (verify-saved-pack! preview)))))))))
+  (mt/with-temporary-setting-values [start-of-week :sunday]
+    (mt/dataset test-data
+      (with-rollback-only-transaction
+        (doseq [[table expected-packs] [[:orders {"Retail sales for Orders"     "Total sales"
+                                                  "Order operations for Orders" "Units sold"}]
+                                        [:people {"Customer acquisition for People" "Signups per month"}]
+                                        [:checkins {"Product engagement for Checkins" "Weekly active users"}]
+                                        [:products {}]
+                                        [:users {}]]]
+          (testing (name table)
+            (let [xray  (mt/user-http-request :crowberto :get 200 (format "automagic-dashboards/table/%d" (mt/id table)))
+                  packs (-> xray :related :dashboard-packs)]
+              (is (= (set (keys expected-packs)) (set (map :title packs))))
+              (doseq [{:keys [title url]} packs]
+                (let [path    (str/replace-first url "/auto/dashboard/" "automagic-dashboards/")
+                      preview (mt/user-http-request :crowberto :get 200 path)
+                      cards   (keep :card (:dashcards preview))]
+                  (is (= title (:name preview)))
+                  (is (some #{(expected-packs title)} (map :name cards)))
+                  (doseq [{:keys [name dataset_query]} cards]
+                    (testing name
+                      (verify-pack-result! name (mt/user-http-request :crowberto :post 202 "dataset" dataset_query))))
+                  (verify-saved-pack! preview))))))))))
 
 (deftest dashboard-pack-permissions-test
   (mt/dataset test-data
