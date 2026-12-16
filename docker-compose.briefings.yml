@@ -1,0 +1,17 @@
+services:
+  briefings:
+    build: ./services/briefings
+    restart: unless-stopped
+    env_file: ${BRIEFINGS_ENV:?Set the path to the private briefing credentials file}
+    environment:
+      MB_URL: http://rj-metabase:8080
+    volumes:
+      - type: bind
+        source: ${BRIEFINGS_FILE:?Set the path to the briefing schedule}
+        target: /config/jobs.json
+        read_only: true
+        bind:
+          create_host_path: false
+      - briefings-data:/data
+volumes:
+  briefings-data:
