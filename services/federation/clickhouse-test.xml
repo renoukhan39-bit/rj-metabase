@@ -1,0 +1,6 @@
+<clickhouse>
+  <listen_host>127.0.0.1</listen_host>
+  <http_port replace="replace">18142</http_port>
+  <tcp_port replace="replace">19042</tcp_port>
+  <interserver_http_port replace="replace">19043</interserver_http_port>
+</clickhouse>

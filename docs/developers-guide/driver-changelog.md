@@ -7,6 +7,11 @@ summary: Changes to the Metabase driver interface, listed by release.
 
 ## Metabase 0.66.0
 
+- `metabase.driver/replace-rows-atomically!` `[driver db-id table-name column-names values]` accepts the same rows as
+  `insert-into!` and replaces an existing upload in a single transaction. Implementations must serialize writers,
+  hide intermediate results from readers and roll back the entire change on any write failure. PostgreSQL implements
+  this opt-in operation. The default implementation rejects the request with HTTP 422 before making changes.
+
 - `metabase.driver/revoke-workspace-read-access!` `[driver database workspace schemas]` -- new multimethod, the
   inverse of `grant-workspace-read-access!`, called when input schemas are removed from a live workspace. A driver that
   supports `:workspace` and whose workspaces have input schemas must implement it; Postgres, Redshift, ClickHouse and

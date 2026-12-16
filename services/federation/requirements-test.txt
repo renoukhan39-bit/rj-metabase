@@ -1,0 +1,5 @@
+coverage==7.10.7
+moto[server]==5.1.17
+playwright==1.55.0
+psycopg[binary]==3.2.12
+ruff==0.14.5
