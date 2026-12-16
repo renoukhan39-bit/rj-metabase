@@ -43,7 +43,9 @@ async function readMessage(req, ids) {
 
 function sampleRows(result) {
   const { cols, rows, rows_truncated } = result?.data ?? {};
-  if (result?.status !== 'completed' || !Array.isArray(cols) || !cols.length || !Array.isArray(rows) || !rows.length) {
+  if (result?.status !== 'completed' || !Array.isArray(cols) || !cols.length || !Array.isArray(rows) || !rows.length ||
+      !cols.every(c => validText(c?.display_name || c?.name)) ||
+      !rows.every(row => Array.isArray(row) && row.length === cols.length)) {
     throw new RequestError(400, 'The question returned no usable data.');
   }
   const sample = {
@@ -131,6 +133,7 @@ export function app(env = process.env, send = fetch) {
     });
     if (!response.ok) throw new Error('Model unavailable.');
     const data = await response.json();
+    if (data.status !== undefined && data.status !== 'completed') throw new Error('Incomplete response.');
     const answer = data.output.flatMap(item => item.content ?? [])
       .filter(part => part.type === 'output_text' && typeof part.text === 'string')
       .map(part => part.text).join('\n').trim();

@@ -1,7 +1,13 @@
 name: Ask AI
 on:
   pull_request:
-    paths: ["services/ask-ai/**", "docker-compose.ask-ai.yml", ".github/workflows/ci-ask-ai.yml"]
+    paths:
+      - services/ask-ai/**
+      - services/rj-billing/**
+      - src/metabase/rj_billing/**
+      - docker-compose.ask-ai.yml
+      - docker-compose.billing.yml
+      - .github/workflows/ci-ask-ai.yml
   workflow_dispatch:
 permissions:
   contents: read
@@ -17,7 +23,7 @@ jobs:
         with:
           node-version: "22"
       - run: npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts playwright@1.66.0
-      - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" RJ_BROWSER_TEST=1 node --test services/ask-ai/test.mjs
+      - run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" RJ_BROWSER_TEST=1 RJ_BILLING_TEST=1 node --test services/ask-ai/test.mjs
       - run: docker build services/ask-ai
 
   integration:
@@ -33,25 +39,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      # Use the reviewed billing revision until the dependency is on the tested branch.
-      - name: Check out the pinned billing dependency from PR 14
-        if: hashFiles('docker-compose.billing.yml') == ''
-        uses: actions/checkout@v7
-        with:
-          ref: cb2b551516888ba963aaad7d999c00ba737a3cd0
-          path: billing-stack
-          persist-credentials: false
-          lfs: true
       - name: Test two Metabase roles and real quota decisions in a disposable stack
         env:
           RJ_WORKSPACE_ID: ask-test
           RJ_WORKSPACE_OWNER: admin@example.org
         run: |
-          if [[ ! -f docker-compose.billing.yml ]]; then
-            cp -R services/ask-ai billing-stack/services/
-            cp docker-compose.ask-ai.yml billing-stack/
-            cd billing-stack
-          fi
           RJ_BILLING_TEST=1 node --test --test-name-pattern='billing service' services/ask-ai/test.mjs
           export RJ_BILLING_KEY="$(openssl rand -hex 32)"
           echo "::add-mask::$RJ_BILLING_KEY"

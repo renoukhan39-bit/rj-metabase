@@ -28,6 +28,7 @@ async function fixture(t, { credits = 1, max = 20, rows = 51, billing } = {}) {
         state.queries++;
         assert.deepEqual(JSON.parse(options.body), { parameters: [] });
         if (state.queryDenied) return new Response(null, { status: 403 });
+        if (state.data) return Response.json({ status: 'completed', data: state.data });
         return Response.json({ status: 'completed', data: { cols: [{ name: 'total' }],
           rows: Array.from({ length: state.rows }, (_, n) => [n]) } });
       }
@@ -62,7 +63,7 @@ async function fixture(t, { credits = 1, max = 20, rows = 51, billing } = {}) {
     if (state.model === 'offline') return new Response('upstream details', { status: 503 });
     if (state.model === 'invalid') return new Response('upstream details');
     if (state.model === 'empty') return Response.json({ output: [] });
-    return Response.json({ output: [{ content: [{ type: 'output_text', text: 'Sales increased.' }] }] });
+    return Response.json({ status: state.model === 'incomplete' ? 'incomplete' : 'completed', output: [{ content: [{ type: 'output_text', text: 'Sales increased.' }] }] });
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => server.close());
@@ -121,6 +122,22 @@ test('invalid prompts, oversized history and empty results never use a credit', 
   assert.equal(state.prompts.length, 0);
 });
 
+test('malformed query columns and rows never reach billing or the model', async t => {
+  const { post, state } = await fixture(t);
+  for (const data of [
+    { cols: [{}], rows: [[1]] },
+    { cols: [{ name: 'total' }], rows: [[1], [2, 3]] },
+    { cols: [{ name: 'total' }], rows: ['1'] },
+  ]) {
+    state.data = data;
+    const response = await post();
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).charged, false);
+  }
+  assert.equal(state.debits, 0);
+  assert.equal(state.prompts.length, 0);
+});
+
 test('each turn reruns the saved question with a bounded sample and recent messages', async t => {
   const { post, state } = await fixture(t, { credits: 2 });
   const first = await (await post()).json();
@@ -151,8 +168,8 @@ test('only one inference runs for the last credit, including two concurrent requ
 });
 
 test('provider failures return the confirmed debit and balance without upstream details', async t => {
-  const { post, state } = await fixture(t, { credits: 4, max: 500 });
-  for (const failure of ['offline', 'timeout', 'invalid', 'empty']) {
+  const { post, state } = await fixture(t, { credits: 5, max: 500 });
+  for (const failure of ['offline', 'timeout', 'invalid', 'empty', 'incomplete']) {
     state.model = failure;
     const response = await post();
     const data = await response.json();
@@ -164,8 +181,8 @@ test('provider failures return the confirmed debit and balance without upstream 
     assert.doesNotMatch(data.error, /upstream details/);
   }
   assert.equal((await post()).status, 402);
-  assert.equal(state.prompts.length, 4);
-  assert.equal(state.debits, 4);
+  assert.equal(state.prompts.length, 5);
+  assert.equal(state.debits, 5);
 });
 
 test('uncertain debit never runs inference or retries and a read recovers the real balance', async t => {
