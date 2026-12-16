@@ -1,6 +1,6 @@
 import { PLUGIN_SELECTORS } from "metabase/plugins";
 import type { State } from "metabase/redux/store";
-import { getSetting } from "metabase/settings/selectors";
+import { getSetting } from "metabase/settings";
 
 export function getWhiteLabeledLoadingMessageFactory(state: State) {
   return PLUGIN_SELECTORS.getLoadingMessageFactory(state);
@@ -12,7 +12,8 @@ export function getIsWhiteLabeling(state: State) {
 
 export function getApplicationName(state: State) {
   return (
-    getSetting(state, "rj-brand-name") || PLUGIN_SELECTORS.getApplicationName(state)
+    getSetting(state, "rj-brand-name") ||
+    PLUGIN_SELECTORS.getApplicationName(state)
   );
 }
 

@@ -1,4 +1,10 @@
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 
 import { isEmbeddingSdk } from "metabase/embedding-sdk/config";
 import {
@@ -8,7 +14,7 @@ import {
 import type { DisplayTheme } from "metabase/embedding/types";
 import { useSetting, useUpdateSettingMutation } from "metabase/settings";
 import type { MantineThemeOverride } from "metabase/ui";
-import { mutateColors } from "metabase/ui/colors/colors";
+import { clientPalette, mutateColors } from "metabase/ui/colors/colors";
 import { ThemeProvider } from "metabase/ui/components/theme/ThemeProvider";
 import { parseHashOptions } from "metabase/utils/browser";
 import type {
@@ -22,7 +28,6 @@ import {
 } from "metabase/utils/color-scheme";
 import MetabaseSettings from "metabase/utils/settings";
 import type { ColorSettings } from "metabase-types/api";
-import { clientPalette } from "metabase-types/api/color-settings";
 
 import { AppColorSchemeProvider } from "./AppColorSchemeProvider";
 

@@ -58,5 +58,14 @@ test "$code" = 400
 cmp "$asset" "$tmp/after-invalid.png"
 code=$("${https[@]}" -o /dev/null -w '%{http_code}' -X PUT --json '{"value":"other"}' "$origin/api/setting/rj-brand-name")
 test "$code" = 401
+reader=$(jq -n --arg password "RJ1!$(openssl rand -hex 16)" \
+  '{email:"reader@example.com",first_name:"Brand",last_name:"Reader",password:$password}')
+"${https[@]}" -f "${admin[@]}" --json "$reader" "$origin/api/user" -o /dev/null
+login=$(jq '{username:.email,password}' <<< "$reader")
+limited=$("${https[@]}" -f --json "$login" "$origin/api/session" | jq -er '.id')
+code=$("${https[@]}" -H "X-Metabase-Session: $limited" -o /dev/null -w '%{http_code}' \
+  -X PUT --json '{"value":"other"}' "$origin/api/setting/rj-brand-name")
+test "$code" = 403
+"${https[@]}" -f "$origin/api/session/properties" | jq -e '."rj-brand-name" == "Northwind Analytics"'
 put rj-brand-logo '{"value":null}'
 "${https[@]}" -f "$origin/api/session/properties" | jq -e '."rj-brand-logo" == null'

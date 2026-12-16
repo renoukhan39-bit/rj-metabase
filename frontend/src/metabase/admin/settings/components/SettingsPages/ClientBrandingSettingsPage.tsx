@@ -8,11 +8,9 @@ import {
   SettingsSection,
 } from "metabase/settings-components";
 import { Button, FileInput, Group, Stack, TextInput } from "metabase/ui";
+import { clientPalette } from "metabase/ui/colors/colors";
 import { getSubpathSafeUrl } from "metabase/urls/utils";
-import {
-  type ClientBrandColors,
-  clientPalette,
-} from "metabase-types/api/color-settings";
+import type { ClientBrandColors } from "metabase-types/api/color-settings";
 
 import { SiteUrlWidget } from "../widgets/SiteUrlWidget";
 
@@ -131,14 +129,18 @@ export function ClientBrandingSettingsPage() {
           key={colors.brand + colors.accent0}
           colors={colors}
           saving={updateSettingResult.isLoading}
-          onSave={(next) => updateSetting({ key: "rj-brand-colors", value: next })}
+          onSave={(next) =>
+            updateSetting({ key: "rj-brand-colors", value: next })
+          }
         />
         {value && (
           <Button
             variant="subtle"
             w="fit-content"
             disabled={updateSettingResult.isLoading}
-            onClick={() => updateSetting({ key: "rj-brand-colors", value: null })}
+            onClick={() =>
+              updateSetting({ key: "rj-brand-colors", value: null })
+            }
           >
             {t`Restore default colors`}
           </Button>

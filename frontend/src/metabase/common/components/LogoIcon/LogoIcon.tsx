@@ -9,18 +9,28 @@ interface LogoIconProps {
   height?: number;
   dark?: boolean;
   fill?: string;
+  label?: string;
 }
 
-export const DefaultLogoIcon = ({ height = 32, width }: LogoIconProps) => (
+export const DefaultLogoIcon = ({
+  height = 32,
+  width,
+  label = "RJ",
+}: LogoIconProps) => (
   <svg
     viewBox="0 0 64 64"
     role="img"
-    aria-label="RJ Metabase"
+    aria-label={label}
     height={height}
     width={width ?? height}
     data-testid="main-logo"
   >
-    <rect width="64" height="64" rx="14" fill="var(--mb-color-core-brand, #176b70)" />
+    <rect
+      width="64"
+      height="64"
+      rx="14"
+      fill="var(--mb-color-core-brand, currentColor)"
+    />
     <path
       fill="none"
       stroke="white"
@@ -35,7 +45,7 @@ export const DefaultLogoIcon = ({ height = 32, width }: LogoIconProps) => (
 export function LogoIcon(props: LogoIconProps) {
   const clientLogo = useSetting("rj-brand-logo");
   const applicationName = useSelector(getApplicationName);
-  const [Component = DefaultLogoIcon] = PLUGIN_LOGO_ICON_COMPONENTS;
+  const [Component] = PLUGIN_LOGO_ICON_COMPONENTS;
 
   if (clientLogo) {
     return (
@@ -50,5 +60,9 @@ export function LogoIcon(props: LogoIconProps) {
     );
   }
 
-  return <Component {...props} />;
+  return Component ? (
+    <Component {...props} />
+  ) : (
+    <DefaultLogoIcon {...props} label={applicationName} />
+  );
 }
