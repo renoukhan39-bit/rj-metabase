@@ -29,6 +29,8 @@ class NoRedirect(HTTPRedirectHandler):
 def fetch(url, headers, body=None, *, expected_status=None):
     with build_opener(NoRedirect).open(Request(url, headers=headers, data=body), timeout=90) as response:
         if expected_status is not None and response.status != expected_status:
+            if response.status == 206:
+                raise Invalid("Partial response. The source must return the complete snapshot.")
             raise Invalid("Unexpected Metabase response. Check the deployed version before retrying.")
         content = response.read(LIMIT + 1)
         if len(content) > LIMIT:
@@ -61,9 +63,15 @@ def get_rows(source, env):
     url = ("https://sheets.googleapis.com/v4/spreadsheets/" + source["spreadsheet"] +
            "/values/" + quote(source["range"], safe="") +
            "?majorDimension=ROWS&valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING")
-    content, _ = fetch(url, {"Authorization": "Bearer " + token(env)})
-    rows = json.loads(content).get("values", [])
-    if not isinstance(rows, list) or not all(isinstance(row, list) for row in rows):
+    content, _ = fetch(url, {"Authorization": "Bearer " + token(env)}, expected_status=200)
+    sheet = json.loads(content)
+    if not isinstance(sheet, dict) or "error" in sheet or sheet.get("majorDimension", "ROWS") != "ROWS":
+        raise Invalid("Google returned an invalid range.")
+    rows = sheet.get("values")
+    if not isinstance(rows, list) or not all(
+        isinstance(row, list) and all(cell is None or isinstance(cell, (str, int, float)) for cell in row)
+        for row in rows
+    ):
         raise Invalid("Google returned an invalid range.")
     return rows
 
