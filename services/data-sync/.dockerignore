@@ -1,0 +1,6 @@
+test_*.py
+browser.py
+live.py
+__pycache__
+*.env
+*.sqlite*

@@ -771,7 +771,7 @@
     (kw :guard (and (keyword? kw) (= "metabase.upload" (namespace kw))))
     (keyword "metabase.upload.types" (name kw))))
 
-(defn- update-with-csv! [database table filename file & {:keys [replace-rows?]}]
+(defn- update-with-csv! [database table filename file & {:keys [replace-rows? atomic?]}]
   (driver.conn/with-write-connection
     (try
       (let [parse (infer-parser filename file)]
@@ -806,6 +806,12 @@
                 ;; choosing to not promote means that we will defer failure until we hit the first value that cannot
                 ;; be parsed as its existing type - there is scope to improve these error messages in the future.
                 modify-schema?     (and (not= old-types new-types) (= detected-types new-types))
+                ;; Atomic refreshes only replace rows. DDL here would commit outside the driver's transaction.
+                _                  (when (and atomic?
+                                              (or create-auto-pk? modify-schema?
+                                                  (not= (set column-names) (set (keys name->field)))))
+                                     (throw (ex-info (tru "An atomic upload cannot change the table schema.")
+                                                     {:status-code 422})))
                 _                  (when modify-schema?
                                      (let [changes   (field-changes column-names old-types new-types)
                                            old-types (old-column-types driver column-names old-types)]
@@ -819,10 +825,15 @@
                                     :generated-columns (if create-auto-pk? 1 0)
                                     :size-mb           (file-size-mb file)
                                     :upload-seconds    (u/since-ms timer)}]
+            (when (and atomic? (zero? row-count))
+              (throw (ex-info (tru "An atomic upload must contain at least one data row.") {:status-code 422})))
             (try
-              (when replace-rows?
-                (driver/truncate! driver (:id database) (table-identifier table)))
-              (driver/insert-into! driver (:id database) (table-identifier table) column-names parsed-rows)
+              (if atomic?
+                (driver/replace-rows-atomically! driver (:id database) (table-identifier table) column-names parsed-rows)
+                (do
+                  (when replace-rows?
+                    (driver/truncate! driver (:id database) (table-identifier table)))
+                  (driver/insert-into! driver (:id database) (table-identifier table) column-names parsed-rows)))
               (catch Throwable e
                 (throw (ex-info (ex-message e) {:status-code 422}))))
             (when create-auto-pk?
@@ -919,7 +930,7 @@
 
 (def update-action-schema
   "The :action values supported by [[update-csv!]]"
-  [:enum :metabase.upload/append :metabase.upload/replace])
+  [:enum :metabase.upload/append :metabase.upload/replace :metabase.upload/replace-atomic])
 
 (mu/defn update-csv!
   "Main entry point for updating an uploaded table with a CSV file.
@@ -934,10 +945,11 @@
   (check-workspace-mode!)
   (let [table    (api/check-404 (upload.db/table table-id))
         database (table/database table)
-        replace? (= :metabase.upload/replace action)]
+        atomic?  (= :metabase.upload/replace-atomic action)
+        replace? (or atomic? (= :metabase.upload/replace action))]
     (check-can-update database table)
     (check-filetype filename file)
-    (update-with-csv! database table filename file :replace-rows? replace?)))
+    (update-with-csv! database table filename file :replace-rows? replace? :atomic? atomic?)))
 
 ;;; +--------------------------------
 ;;; |  hydrate based_on_upload for FE
