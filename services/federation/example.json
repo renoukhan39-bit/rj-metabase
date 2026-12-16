@@ -1,0 +1,22 @@
+{
+  "name": "revenue",
+  "workspace": "north",
+  "sources": {
+    "events": {
+      "kind": "clickhouse",
+      "connection": "RJ_CH",
+      "table": "default.events",
+      "columns": {"account_id": "int64", "amount": "decimal(18,2)"}
+    },
+    "accounts": {
+      "kind": "postgres",
+      "connection": "RJ_PG",
+      "table": "public.accounts",
+      "columns": {"id": "int64", "region": "string"}
+    }
+  },
+  "from": "events",
+  "joins": [{"kind": "inner", "left": "events.account_id", "right": "accounts.id"}],
+  "select": {"region": "accounts.region", "revenue": "sum(events.amount)", "events": "count(*)"},
+  "limits": {"memory_mb": 256, "spill_mb": 512, "input_rows": 10000000, "output_rows": 10000, "output_mb": 16}
+}
