@@ -1,0 +1,15 @@
+[build-system]
+requires = ["hatchling==1.27.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "rj-metrics"
+version = "1.0.0"
+requires-python = ">=3.11"
+dependencies = ["PyYAML==6.0.3"]
+
+[project.scripts]
+rj-metric = "rj_metrics.cli:main"
+
+[tool.ruff]
+line-length = 108
