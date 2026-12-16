@@ -1,0 +1,7 @@
+*
+!package.json
+!server.mjs
+!config.mjs
+!portals.example.json
+!public/
+!public/**
