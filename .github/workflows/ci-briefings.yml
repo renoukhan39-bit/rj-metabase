@@ -1,0 +1,19 @@
+name: Scheduled briefings
+on:
+  pull_request:
+    paths: ["services/briefings/**", "docker-compose.briefings.yml", ".github/workflows/ci-briefings.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -B -m unittest discover -s services/briefings -v
+      - run: docker build -t rj-briefings:test services/briefings
