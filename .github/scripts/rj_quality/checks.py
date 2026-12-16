@@ -19,11 +19,12 @@ def test_modules(suite):
 
 def python_tests(directory):
     suite = unittest.defaultTestLoader.discover(directory)
-    here = Path(__file__).parent.resolve()
-    if Path(directory).resolve() == here:
-        missing = {p.stem for p in here.glob("test_*.py")} - set(test_modules(suite))
-        if missing:
-            raise SystemExit("No tests discovered in " + ", ".join(sorted(missing)))
+    # integration.sh runs this executable against disposable production containers.
+    live_script = Path(__file__).resolve().parents[3] / "services/data-sync/test_business_live.py"
+    modules = {p.stem for p in Path(directory).resolve().glob("test_*.py") if p != live_script}
+    missing = modules - set(test_modules(suite))
+    if missing:
+        raise SystemExit("No tests discovered in " + ", ".join(sorted(missing)))
     result = unittest.TextTestRunner(verbosity=2).run(suite)
     if not result.testsRun or result.skipped or result.expectedFailures or not result.wasSuccessful():
         raise SystemExit(f"{directory} must run at least one test, with no failures or skips")

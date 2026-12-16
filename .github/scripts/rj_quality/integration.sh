@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # One app image per run. Hard-coded ports and project names are used by the
 # feature smoke tests, so run only on a fresh, disposable GitHub-hosted VM.
-set -euo pipefail
+set -Eeuo pipefail
 [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]] || {
   echo "This integration run requires a disposable GitHub-hosted runner." >&2
   exit 1
 }
+# Report the failing location even when the reviewer can read only check annotations.
+# Never echo commands, environment variables or provider replies in an annotation.
+trap 'echo "::error file=.github/scripts/rj_quality/integration.sh,line=$LINENO::Integration failed on line $LINENO"' ERR
 here=$(dirname "$0")
 selected=" ${1:?Missing test plan} "
 includes() { [[ "$selected" == *" $1 "* ]]; }

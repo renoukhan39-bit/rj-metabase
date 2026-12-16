@@ -122,6 +122,15 @@ class ResultTest(unittest.TestCase):
                      summary.replace("0 failures", "1 failures"), summary.replace("0 errors", "1 errors")):
             self.assertFalse(complete_app_suite("clojure", case, 4))
 
+    def test_feature_directory_cannot_hide_an_empty_python_module(self):
+        with TemporaryDirectory() as directory, redirect_stderr(io.StringIO()):
+            root = Path(directory)
+            (root / "test_empty.py").write_text("# The registered tests were removed.\n")
+            (root / "test_ok.py").write_text(
+                "import unittest\nclass Passing(unittest.TestCase):\n    def test_ok(self): self.assertTrue(True)\n")
+            with self.assertRaisesRegex(SystemExit, "No tests discovered in test_empty"):
+                python_tests(directory)
+
     def test_python_zero_skipped_and_failing_suites_are_errors(self):
         class Fixture(unittest.TestCase):
             def skipped(self):

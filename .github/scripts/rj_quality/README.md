@@ -89,6 +89,9 @@ two known unsafe patterns. Rendered links and populated migration recovery
 still need independent verification.
 
 Python and Node runs must be nonempty with no skipped or pending tests.
+Every discovered `test_*.py` module must contribute a test. The standalone
+`services/data-sync/test_business_live.py` runs separately in the required
+connector integration step against Chrome, Metabase and PostgreSQL.
 Each Node file runs in its own process and must register a passing case using
 `node:test`. The gate reads the TAP reporter file separately from console
 output. This prevents a file containing only comments from counting as a pass.
