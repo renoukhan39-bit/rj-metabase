@@ -18,7 +18,7 @@ Sign in on http://127.0.0.1:8080 and open http://127.0.0.1:8093/data-sync. For p
 
 Drop a UTF-8 comma-delimited file or XLS/XLSX workbook. The first sheet and cached formula values are used. Choose New table or explicitly select a previous file import for replacement. For Sheets enter a URL or ID, a range including the header (for example Sales!A1:F2000), and a destination name. Numbers and booleans use the underlying values. Use unambiguous date formats such as YYYY-MM-DD in Sheets because dates use the spreadsheet's formatting.
 
-Choose manual, hourly or daily refresh. Automatic refreshes replace the entire selected range. The scheduler checks every minute and retries failures after 15 minutes. Switch to manual to pause. Back up the volume containing model IDs, table IDs, schedules, spreadsheet IDs and ranges.
+Choose manual, hourly or daily refresh. Automatic refreshes replace the entire selected range. Partial HTTP responses and malformed Sheets cells stop a refresh before any upload. The scheduler checks every minute and retries failures after 15 minutes. Switch to manual to pause. Back up the volume containing model IDs, table IDs, schedules, spreadsheet IDs and ranges.
 
 For Excel and Google Sheets, numeric cells use the site's decimal separator at import and refresh. A failed settings lookup stops the upload. CSV and text cells keep their original contents, so use the site's number format in CSV files. If a previous import treated decimals as thousands, compare it with the source and reimport into a new table if the existing column type cannot store fractions.
 
@@ -41,6 +41,8 @@ python -m pip install -r services/data-sync/requirements.txt playwright==1.55.0 
 python -B -m unittest discover -s services/data-sync -v
 python -B services/data-sync/browser.py
 ```
+
+Set `CHROME_BIN` to the path of a local Chromium executable to use it instead of the default Chrome channel.
 
 The browser test requires Google Chrome. The Data sync workflow also builds both production images and uses a fresh Metabase instance with a disposable PostgreSQL 16 warehouse. It exercises permissions, actual Chrome drops for CSV, XLS and XLSX, model and dashboard queries, concurrent reads during a failed write, restart, recovery and scheduled refresh. Only the OAuth and Sheets responses in the warehouse test are simulated. The XLS writer is a test-only dependency.
 

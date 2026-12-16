@@ -119,7 +119,8 @@ def identity(table):
 
 def drops():
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(channel="chrome")
+        binary = os.getenv("CHROME_BIN")
+        browser = pw.chromium.launch(**({"executable_path": binary} if binary else {"channel": "chrome"}))
         page = browser.new_page(viewport={"width": 390, "height": 844})
         page.context.add_cookies([{"url": ORIGIN, "name": "metabase.SESSION", "value": admin, "httpOnly": True}])
         page.goto(ORIGIN + "/data-sync")

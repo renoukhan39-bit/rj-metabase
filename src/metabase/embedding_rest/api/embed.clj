@@ -68,7 +68,7 @@
   "Unsign a JWT and translate `entity_id` keys to `card_id` and `dashboard_id` respectively. If they are already
    sequential ids, they are left as is."
   [message]
-  (translate-token-ids (embedding.jwt/unsign message)))
+  (api.embed.common/check-portal-token (translate-token-ids (embedding.jwt/unsign message))))
 
 ;;; ------------------------------------------- /api/embed/card endpoints --------------------------------------------
 

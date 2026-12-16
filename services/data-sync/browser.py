@@ -35,7 +35,8 @@ with tempfile.TemporaryDirectory() as tmp, make_server("127.0.0.1", 0, fixture) 
     for server in (mb, app):
         threading.Thread(target=server.serve_forever, daemon=True).start()
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(channel="chrome")
+        binary = os.getenv("CHROME_BIN")
+        browser = pw.chromium.launch(**({"executable_path": binary} if binary else {"channel": "chrome"}))
         page = browser.new_page()
         page.context.add_cookies([{"url": origin, "name": "metabase.SESSION", "value": "admin", "httpOnly": True}])
         page.goto(origin + "/data-sync")

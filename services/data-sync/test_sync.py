@@ -156,6 +156,23 @@ class Sync(unittest.TestCase):
         with patch.object(sources, "LIMIT", 7), self.assertRaises(sources.Invalid):
             sources.csv_data([["a"], ["€"]])
 
+    @patch("worker.upload")
+    @patch("sources.token", return_value="test")
+    @patch("sources.build_opener")
+    def test_incomplete_sheet_does_not_replace_last_snapshot(self, opener, token, upload):
+        upload.return_value = (9, 7)
+        worker.save(self.db, "Sales", {"kind": "sheets", "spreadsheet": "01234567890", "range": "Sales!A:B"},
+                    [["date", "amount"], ["Jan", 42], ["Feb", 13]], 3600)
+        before = dict(worker.read(self.db, 9))
+        response = opener.return_value.open.return_value.__enter__.return_value
+        for status, value in [(206, 10), (200, {"invalid": 10}), (200, [10])]:
+            response.status = status
+            response.read.return_value = json.dumps({"values": [["date", "amount"], ["Jan", value]]}).encode()
+            with self.subTest(status=status, value=value), self.assertRaises(sources.Invalid):
+                worker.refresh(self.db, worker.read(self.db, 9))
+            self.assertEqual(dict(worker.read(self.db, 9)), before)
+            self.assertEqual(upload.call_count, 1)
+
     @patch("sources.fetch")
     def test_incomplete_google_responses_are_rejected(self, fetch):
         env = {"GOOGLE_CLIENT_ID": "cid", "GOOGLE_CLIENT_SECRET": "secret", "GOOGLE_REFRESH_TOKEN": "refresh"}
