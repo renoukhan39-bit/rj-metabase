@@ -3,6 +3,10 @@
 <title>Data sync · RJ Metabase</title><link rel="stylesheet" href="/data-sync/style.css"></head>
 <body><main><strong>RJ Metabase</strong><h1>Bring in your data</h1>
 <p>Imports create a model in your workspace's uploads collection. The first row must contain unique column names.</p>
+<h2>Business apps</h2>
+<p>Connect a configured account to import the last 30 days and refresh daily. Refreshing replaces the existing snapshot.</p>
+<div class="grid" id="apps"></div>
+<h2>Spreadsheets</h2>
 <div class="grid"><form id="files"><h2>Excel or CSV</h2>
 <label class="drop">Drop your file here or select one<input type="file" accept=".csv,.xlsx,.xls" required></label>
 <p>Up to 12 MiB. Excel uses the first worksheet.</p>
