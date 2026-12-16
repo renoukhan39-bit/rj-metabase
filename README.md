@@ -31,6 +31,18 @@ businesses in one Compose project. Each business gets an HTTPS hostname, a
 Metabase process, and a PostgreSQL application database for its users, connected
 databases, dashboards, and settings.
 
+### Publish metrics from Git
+
+Use the [semantic metrics publisher](services/semantic-metrics/README.md) to preview
+a YAML definition, approve it and publish a native metric. Saved charts and API
+clients can then use the same metric across revisions.
+
+### Join data across sources
+
+[Set up a federated view](services/federation/README.md) to query PostgreSQL,
+ClickHouse and Parquet data from a saved question. The optional service runs
+DuckDB and Arrow Flight in the workspace.
+
 ### Native development
 
 Use Temurin JDK 25.0.3+9, Clojure CLI 1.12.7.1681, Node.js 22.23.4, Bun 1.3.14,

@@ -33,6 +33,7 @@
    [metabase.metabot.settings :as metabot.settings]
    [metabase.metabot.usage :as metabot.usage]
    [metabase.models.interface :as mi]
+   [metabase.rj-billing.core :as billing]
    [metabase.request.core :as request]
    [metabase.server.streaming-response :as sr]
    [metabase.slackbot.api]
@@ -462,6 +463,7 @@
             [:assistant_message_id {:optional true} [:maybe ms/UUIDString]]
             [:debug {:optional true} [:maybe :boolean]]]
    req]
+  (billing/consume-ai!)
   (metabot.context/log body :llm.log/fe->be)
   (let [body*          (m/update-existing body [:context :user_is_viewing] upgrade-viewing-queries)
         embed-referrer (get-in req [:headers "x-metabase-embed-referrer"])
