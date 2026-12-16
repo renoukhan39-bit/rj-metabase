@@ -4,6 +4,7 @@ from datetime import timedelta
 import os
 from pathlib import Path
 import secrets
+import traceback
 from tempfile import TemporaryDirectory
 from threading import Thread
 from unittest.mock import patch
@@ -166,7 +167,8 @@ if __name__ == "__main__":
         os.environ.update(CONFIG, MB_API_KEY=key, MB_URL=live.MB, MB_COLLECTION="root",
                           STATE_PATH=str(Path(tmp) / "state.db"), SYNC_ORIGIN=live.ORIGIN)
         Thread(target=server.serve_forever, daemon=True).start()
-        browser = pw.chromium.launch(channel="chrome")
+        binary = os.getenv("CHROME_BIN")
+        browser = pw.chromium.launch(**({"executable_path": binary} if binary else {"channel": "chrome"}))
         page = browser.new_page()
         page.context.add_cookies([{"url": live.ORIGIN, "name": "metabase.SESSION", "value": live.admin,
                                    "httpOnly": True}])
@@ -181,6 +183,13 @@ if __name__ == "__main__":
                 page.set_viewport_size({"width": 390 if name in ("stripe", "meta") else 1280, "height": 850})
                 scenario(live, provider, reader_session, page, name)
             except Exception as error:
+                # Identify the failing provider and assertion without exposing payloads or credentials.
+                if os.getenv("GITHUB_ACTIONS"):
+                    frames = [frame for frame in traceback.extract_tb(error.__traceback__)
+                              if Path(frame.filename).parent == Path(__file__).parent]
+                    frame = frames[-1]
+                    print(f"::error file=services/data-sync/{Path(frame.filename).name},line={frame.lineno}::"
+                          f"{name} {frame.name} failed ({type(error).__name__})")
                 error.add_note(name)
                 errors.append(error)
         browser.close()

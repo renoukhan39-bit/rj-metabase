@@ -27,9 +27,10 @@ jobs:
           python-version: "3.12"
       - run: pip install -r services/data-sync/requirements.txt playwright==1.55.0 xlwt==1.3.0
       - run: node --check services/data-sync/app.js
-      - name: Exercise all four providers through Chrome and a disposable Metabase warehouse
+      - name: Build and start the production application
+        run: docker compose -p connector-test -f docker-compose.local.yml up -d --build
+      - name: Exercise all four providers through Chrome, Metabase and PostgreSQL
         run: |
-          docker compose -p connector-test -f docker-compose.local.yml up -d --build
           export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
           echo "::add-mask::$POSTGRES_PASSWORD"
           docker run -d --name warehouse --network connector-test_default -e POSTGRES_PASSWORD -e POSTGRES_DB=customer postgres:16-alpine

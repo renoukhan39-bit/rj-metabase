@@ -198,7 +198,8 @@ def ga4(env):
         require(type(count) is int and 0 <= count <= 30 and (total is None or count == total))
         total = count
         report = data.get("metadata", {})
-        require(not report.get("samplingMetadatas") and not report.get("dataLossFromOtherRow"))
+        require(not report.get("samplingMetadatas") and not report.get("dataLossFromOtherRow")
+                and not report.get("subjectToThresholding"))
         records = data.get("rows", [])
         require(isinstance(records, list) and offset + len(records) <= count and (records or count == 0))
         for row in records:

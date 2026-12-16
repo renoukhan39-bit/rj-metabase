@@ -217,6 +217,17 @@ class Connectors(unittest.TestCase):
                                  {"X-Shopify-Access-Token": "test"}, {"query": "fixture"})
         self.assertEqual(self.writes, [])
 
+    def test_ga4_thresholded_page_keeps_last_complete_snapshot(self):
+        self.connect("ga4")
+        before = dict(worker.read(self.db, 7))
+        first = report(self.provider.day, [4, 3, 10])
+        second = report(self.provider.day + timedelta(days=1), [5, 4, 11])
+        second["metadata"] = {"subjectToThresholding": True}
+        with patch("business.request", side_effect=[first, second]), self.assertRaises(Invalid):
+            self.connect("ga4")
+        self.assertEqual(len(self.writes), 1)
+        self.assertEqual(dict(worker.read(self.db, 7)), before)
+
     def test_ga4_mismatched_counts_headers_and_missing_metrics(self):
         first = report(self.provider.day, [4, 3, 10])
         bad = report(self.provider.day + timedelta(days=1), [5, 3])

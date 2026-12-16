@@ -30,7 +30,7 @@ No payment methods, buyer names or contact fields are imported. Compare amounts 
 
 ## Failures and verification
 
-The worker collects the full CSV before writing. Provider errors, missing fields, duplicate records, invalid pagination, empty snapshots and the limits in README.md stop a refresh. A changed Shopify API version, a sampled GA4 report or an inconsistent GA4 total also stops it. A GA4 report can still reflect provider privacy thresholds. Check the source's reporting settings before using the counts. If the provider changes records during retrieval, the APIs do not guarantee a point-in-time view across pages.
+The worker collects the full CSV before writing. Provider errors, missing fields, duplicate records, invalid pagination, empty snapshots and the limits in README.md stop a refresh. A changed Shopify API version, a sampled GA4 report, a report flagged as subject to privacy thresholds or an inconsistent GA4 total also stops it. Check the source's reporting settings before using the counts. If the provider changes records during retrieval, the APIs do not guarantee a point-in-time view across pages.
 
 Refreshes require POST /api/table/:id/replace-csv-atomic. An unsupported driver, missing endpoint or failed PostgreSQL write leaves the previous data in place. If the service loses a response after the database commits, query the model and retry the same import. Follow the recovery instructions in README.md before retrying an uncertain first creation.
 
