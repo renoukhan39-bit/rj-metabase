@@ -1,0 +1,7 @@
+{
+  "domain": "analytics.example.com",
+  "workspaces": {
+    "acme": "setup",
+    "northwind": "setup"
+  }
+}

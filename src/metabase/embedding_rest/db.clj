@@ -44,6 +44,12 @@
     (throw (ex-info "dashboard-id must be a positive integer" {:dashboard-id dashboard-id})))
   (t2/select-one :model/Dashboard :id dashboard-id))
 
+(mu/defn portal-dashboard
+  "Fetch current filter mappings and series for the active dashboard."
+  [dashboard-id :- ::lib.schema.id/dashboard]
+  (some-> (t2/select-one :model/Dashboard :id dashboard-id :archived false)
+          (t2/hydrate [:dashcards :series])))
+
 (mu/defn dashboard-embedding-params
   "The embedding parameters of the Dashboard with `dashboard-id`, or nil."
   [dashboard-id :- ::lib.schema.id/dashboard]
