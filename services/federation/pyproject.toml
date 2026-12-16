@@ -1,0 +1,17 @@
+[build-system]
+requires = ["hatchling==1.27.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "rj-federation"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+  "adbc-driver-postgresql==1.11.0",
+  "adbc-driver-manager==1.13.0",
+  "duckdb==1.5.2",
+  "pyarrow==23.0.1",
+]
+
+[project.scripts]
+rj-join = "rj_federation.server:main"
