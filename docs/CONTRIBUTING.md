@@ -6,6 +6,26 @@ redirect_from:
 
 # Contributing to Metabase
 
+## RJ Metabase requirements
+
+Every developer, contributor and AI agent must follow the [Mandatory Feature Implementation, Testing & Verification Guide](https://github.com/renoukhan39-bit/rj-metabase/issues/28)
+and the repository's CONTRIBUTING.md. Reproduce the problem, inspect all callers,
+map every acceptance criterion to an executable test and verify the proposed merge.
+Record the full head SHA, commands, counts, build results, fixtures and unverified work.
+Block merging on incomplete acceptance criteria or missing, skipped or failing checks.
+
+<!-- RJ checklist -->
+
+- [ ] I mapped every acceptance criterion and dependency to code, a test and an observed result.
+- [ ] I recorded a failing reproduction and a passing regression, or explained why a reproduction does not apply.
+- [ ] I checked successful, invalid and denied operations, persistence, recovery and affected integrations.
+- [ ] I reviewed security, dependencies, compatibility, concurrency, performance and rollback risks.
+- [ ] I recorded commands, counts, coverage, build and static check results for this revision.
+- [ ] I verified documentation and identified simulations, exclusions, remaining checks and their owners.
+<!-- /RJ checklist -->
+
+Target `main` in this fork. The following sections describe upstream Metabase contributions.
+
 ## Thank you
 
 First off, thanks for your interest in Metabase and for wanting to contribute!
@@ -14,7 +34,7 @@ In this guide, we'll discuss how Metabase is built. This should give you a good 
 
 In general, we like to have an open issue for every pull request as a place to discuss the nature of any bug or proposed improvement. Each pull request should address a single issue, and contain both the fix as well as a description of the pull request and tests that validate that the PR fixes the issue in question.
 
-For bug fixes, please submit the pull request to target the `master` branch. From time to time, our team will backport selected critical bug fixes to the stable/release branch.
+For upstream bug fixes, please submit the pull request to target the `master` branch. From time to time, our team will backport selected critical bug fixes to the stable/release branch.
 
 For significant feature additions, it is expected that discussion will have taken place in the attached issue. Any feature that requires a major decision to be reached will need to have an explicit design document written. The goals of this document are to make explicit the assumptions, constraints and tradeoffs any given feature implementation will contain. The point is not to generate documentation but to allow discussion to reference a specific proposed design and to allow others to consider the implications of a given design.
 

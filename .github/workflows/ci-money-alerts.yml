@@ -1,17 +1,7 @@
 name: Smart Money Alerts
 
 on:
-  pull_request:
-    paths:
-      - ".github/workflows/ci-money-alerts.yml"
-      - "frontend/src/metabase/notifications/**"
-      - "frontend/src/metabase-types/api/notification.ts"
-      - "resources/migrations/2026/20261210_notification_card_change_bps.yaml"
-      - "src/metabase/app_db/custom_migrations.clj"
-      - "test/metabase/app_db/schema_migrations_test.clj"
-      - "src/metabase/notification/**"
-      - "src/metabase/channel/**"
-      - "test/metabase/notification/**"
+  # PR coverage runs in ci-rj-quality.yml against the combined application.
   workflow_dispatch:
 
 permissions:
@@ -22,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           lfs: true
           persist-credentials: false

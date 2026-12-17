@@ -5,24 +5,60 @@
 >
 > If that is your first contribution to Metabase, please sign the [Contributor License Agreement](https://docs.google.com/a/metabase.com/forms/d/1oV38o7b9ONFSwuzwmERRMi9SYrhYeOrkbmNaq9pOJ_E/viewform). Also, if you're attempting to fix a translation issue, please submit your changes to our [Crowdin project](https://crowdin.com/project/metabase-i18n) instead of opening a PR.
 
-Closes https://github.com/metabase/metabase/issues/[issue_number]
+<!-- Start with https://github.com/renoukhan39-bit/rj-metabase/issues/1
+     Check the claims, linked PRs, target and last tested commit. Continue existing work.
+     Replace the placeholders below. Use one standalone issue link.
+     Use Refs #1 for tracker work. Never close the tracker. -->
+Closes #<issue_number>
 
 ### Description
 
-Describe the overall approach and the problem being solved.
+<!-- What failed, why, target branch, dependencies, configuration and rollback.
+     For a new feature, identify the changed regression test and where RJ quality gate runs it.
+     See "Adding a feature after the first ten" in .github/scripts/rj_quality/README.md. -->
+
+### Requirements and dependencies
+
+| Required behavior | Code and test | Observed result |
+| --- | --- | --- |
+| | | |
 
 ### How to verify
 
-Describe the steps to verify that the changes are working as expected.
+<!-- Repeat the original failure, then the fixed behavior and persisted readback.
+     Identify the production build, relevant CI runs and manual checks here. -->
 
-1. New question -> Sample Dataset -> ...
-2. ...
+### Test evidence
+
+<!-- Use the current PR head (git rev-parse HEAD), not the merge commit. Refresh after each push.
+     Enter one PASS line per successful test command with real counts. See .github/scripts/rj_quality/README.md.
+     Keep FAIL, SKIP or Not Verified for any missing required test. These block the check until resolved.
+     Put external release checks, fixtures, exclusions and explanations under Handoff. -->
+- Tested `<commit>` on <environment>
+- PASS `<command>` — <count> passed, 0 failed, 0 skipped
+
+### Handoff
+
+- Next <person or role and exact next check>
+- Remaining <unverified release checks, reasons and owner, or none>
 
 ### Demo
 
 _Upload a demo video or before/after screenshots if sensible or remove the section_
 
-### Checklist
+### Mandatory checklist
 
-- [ ] Tests have been added/updated to cover changes in this PR
-- [ ] If adding new Loki tests: they pass [stress testing](https://github.com/metabase/metabase/actions/workflows/loki-stress-test-flake-fix.yml)
+<!-- Follow the [Mandatory Feature Implementation, Testing & Verification Guide](https://github.com/renoukhan39-bit/rj-metabase/issues/28). Tick each line only after recording evidence. -->
+
+<!-- RJ checklist -->
+- [ ] I mapped every acceptance criterion and dependency to code, a test and an observed result.
+- [ ] I recorded a failing reproduction and a passing regression, or explained why a reproduction does not apply.
+- [ ] I checked successful, invalid and denied operations, persistence, recovery and affected integrations.
+- [ ] I reviewed security, dependencies, compatibility, concurrency, performance and rollback risks.
+- [ ] I recorded commands, counts, coverage, build and static check results for this revision.
+- [ ] I verified documentation and identified simulations, exclusions, remaining checks and their owners.
+<!-- /RJ checklist -->
+
+### Additional checks
+
+- [ ] If adding Loki tests, link the [stress test](https://github.com/metabase/metabase/actions/workflows/loki-stress-test-flake-fix.yml) result.

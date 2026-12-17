@@ -1,14 +1,7 @@
 name: RJ Billing Tests
 
 on:
-  pull_request:
-    paths:
-      - 'services/rj-billing/**'
-      - 'src/metabase/rj_billing/**'
-      - 'src/metabase/server/handler.clj'
-      - 'src/metabase/metabot/api.clj'
-      - 'docker-compose.billing.yml'
-      - '.github/workflows/ci-rj-billing.yml'
+  # PR coverage runs in ci-rj-quality.yml against the combined application.
   workflow_dispatch:
 
 permissions:
@@ -22,11 +15,11 @@ jobs:
       RJ_WORKSPACE_ID: smoke
       RJ_WORKSPACE_OWNER: billing@example.org
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
           lfs: true
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: "22"
       - name: Run billing tests
@@ -35,13 +28,15 @@ jobs:
         run: python3 -B -m unittest discover -s services/rj-billing -v
       - name: Build both images and verify actual dashboard writes and rollback
         run: |
-          export RJ_BILLING_KEY="$(openssl rand -hex 32)"
+          export RJ_BILLING_KEY
+          RJ_BILLING_KEY="$(openssl rand -hex 32)"
           echo "::add-mask::$RJ_BILLING_KEY"
           docker compose -p billing-test -f docker-compose.local.yml -f docker-compose.billing.yml up -d --build
-          export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+          export POSTGRES_PASSWORD
+          POSTGRES_PASSWORD="$(openssl rand -hex 24)"
           echo "::add-mask::$POSTGRES_PASSWORD"
           docker run -d --name warehouse --network billing-test_default -e POSTGRES_PASSWORD -e POSTGRES_DB=customer postgres:16-alpine
-          for attempt in {1..45}; do
+          for _ in {1..45}; do
             if docker exec warehouse pg_isready -h 127.0.0.1 -U postgres; then break; fi
             sleep 2
           done

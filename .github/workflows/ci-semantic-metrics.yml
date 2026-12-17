@@ -1,13 +1,7 @@
 name: Declarative semantic metrics
 
 on:
-  pull_request:
-    paths:
-      - services/semantic-metrics/**
-      - .github/scripts/rj_quality/test_semantic_metrics.py
-      - .github/workflows/ci-semantic-metrics.yml
-      - src/metabase/metrics/**
-      - src/metabase/queries_rest/api/card.clj
+  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -18,11 +12,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           lfs: true
           persist-credentials: false
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.12"
       - name: Build and install the publisher
@@ -44,7 +38,7 @@ jobs:
           tar -xzf "$archive" spicedb
           echo "SPICEDB_BIN=$RUNNER_TEMP/spicedb" >> "$GITHUB_ENV"
       - name: Build the RJ Metabase production image
-        run: docker build -f Dockerfile.local -t rj-metabase:metrics .
+        run: bash .github/scripts/rj_quality/build-image.sh -t rj-metabase:metrics
       - name: Compare saved charts and metrics on PostgreSQL and SQLite
         env:
           PGPORT: "55441"

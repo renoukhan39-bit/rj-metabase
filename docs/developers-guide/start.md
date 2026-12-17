@@ -9,6 +9,7 @@ redirect_from:
 
 ## Contributing
 
+- [Mandatory Feature Implementation, Testing & Verification Guide](https://github.com/renoukhan39-bit/rj-metabase/issues/28)
 - [How to contribute back to the Metabase project](../CONTRIBUTING.md)
 
 ## Setup and build

@@ -1,5 +1,36 @@
 # Metabase Development Guide
 
+## RJ Metabase requirements
+
+Every developer, contributor and AI agent must follow the [Mandatory Feature Implementation, Testing & Verification Guide](https://github.com/renoukhan39-bit/rj-metabase/issues/28)
+and the repository's CONTRIBUTING.md. Reproduce the problem, inspect all callers,
+map every acceptance criterion to an executable test and verify the proposed merge.
+Record the full head SHA, commands, counts, build results, fixtures and unverified work.
+Block merging on incomplete acceptance criteria or missing, skipped or failing checks.
+
+<!-- RJ checklist -->
+- [ ] I mapped every acceptance criterion and dependency to code, a test and an observed result.
+- [ ] I recorded a failing reproduction and a passing regression, or explained why a reproduction does not apply.
+- [ ] I checked successful, invalid and denied operations, persistence, recovery and affected integrations.
+- [ ] I reviewed security, dependencies, compatibility, concurrency, performance and rollback risks.
+- [ ] I recorded commands, counts, coverage, build and static check results for this revision.
+- [ ] I verified documentation and identified simulations, exclusions, remaining checks and their owners.
+<!-- /RJ checklist -->
+
+## RJ roadmap work
+
+Read [tracker #1](https://github.com/renoukhan39-bit/rj-metabase/issues/1), its claims,
+the actual issue and the open PRs before editing. Work on one issue at a time.
+Continue existing work with authorization and preserve its regression tests.
+Use the tracker’s per-feature checks and the [PR template](.github/PULL_REQUEST_TEMPLATE.md).
+Reproduce failures, trace every mandatory requirement to a test, check denied
+operations and stored results, and run the production build before opening a PR.
+Update the tested head and rerun affected checks after each push. Record exact
+counts, outstanding verification, who owns it and what to do next. Validate the
+description locally with the command in the gate guide. The maintainer checks the
+latest CI run and independent review before merging. See the
+[RJ quality gate](.github/scripts/rj_quality/README.md) for commands and limits.
+
 ## Do Not Edit `docs/` Alongside Code Changes
 
 **NEVER** change files under `docs/` as part of a code change, even if the change makes the docs out of date.
