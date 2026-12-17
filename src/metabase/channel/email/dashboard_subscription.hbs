@@ -5,11 +5,13 @@
         <td>
           <div class="container" style="background-color: white; max-width: 555px; border-radius: 24px; margin: 0 auto; padding: 30px;">
             {{#if context.include_branding}}
-              <a {{#unless payload.dashboard_subscription.disable_links}}href="https://www.metabase.com?utm_source=product&utm_medium=export&utm_campaign=exports_branding&utm_content=dashboard_subscription"{{/unless}}>
+              <a {{#unless payload.dashboard_subscription.disable_links}}href="{{context.site_url}}"{{/unless}}>
                 <div style="text-align: right; height: 28px; margin-bottom: 16px; color: {{payload.style.color_text_dark}};">
                   <span style="font-size: 12px; vertical-align: middle;">Made with</span>
-                  <img width="22.4" height="28" src="{{context.application_logo_url}}" style="vertical-align: middle; margin-inline: 4px;"/>
-                  <span style='font-size: 16px; font-weight: 700; vertical-align: middle;'>Metabase</span>
+                  {{#if context.application_logo_url}}
+                    <img height="28" src="{{context.application_logo_url}}" alt="" style="vertical-align: middle; margin-inline: 4px;"/>
+                  {{/if}}
+                  <span style='font-size: 16px; font-weight: 700; vertical-align: middle;'>{{context.application_name}}</span>
                 </div>
               </a>
             {{/if}}

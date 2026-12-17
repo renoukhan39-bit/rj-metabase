@@ -95,3 +95,18 @@
     "{{x.y.z}}"     {"x" {"y" (Object.)}})
   (is (= "hello" (handlebars/render-string "{{x.y}}" {"x" {"y" "hello"}})))
   (is (= "deep" (handlebars/render-string "{{a.b.c}}" {"a" {"b" {"c" "deep"}}}))))
+
+(deftest ^:parallel setup-invitation-links-test
+  (let [render-invite (fn [setup?]
+                        (handlebars/render "new_user_invite"
+                                           {:payload {:event_info {:object  {:is_from_setup setup?}
+                                                                   :details {:invitor {:first_name "Robin"}}}
+                                                      :custom     {:user_invited_join_url "https://example.org/join"}}
+                                            :context {:application_name "RJ Metabase"}}))
+        setup-email   (render-invite true)
+        docs          "https://github.com/renoukhan39-bit/rj-metabase/blob/main/docs/"]
+    (is (str/includes? setup-email "https://example.org/join"))
+    (is (str/includes? setup-email (str docs "databases/connecting.md")))
+    (is (str/includes? setup-email (str docs "troubleshooting-guide/db-connection.md")))
+    (is (not (str/includes? setup-email "metabase.com/docs/")))
+    (is (not (str/includes? (render-invite false) docs)))))

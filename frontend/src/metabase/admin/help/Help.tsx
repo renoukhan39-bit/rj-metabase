@@ -8,6 +8,7 @@ import { UpsellBetterSupport } from "metabase/admin/upsells";
 import { useGetBugReportDetailsQuery } from "metabase/api/bug-report";
 import { CopyButton } from "metabase/common/components/CopyButton";
 import { ExternalLink } from "metabase/common/components/ExternalLink";
+import { RJ_SUPPORT_URL } from "metabase/common/utils/help-url";
 import CS from "metabase/css/core/index.css";
 import { PLUGIN_SUPPORT } from "metabase/plugins";
 import { useSelector } from "metabase/redux";
@@ -32,42 +33,6 @@ function navigatorInfo() {
 function getConnectionPoolDetailsUrl() {
   const path = "/api/bug-reporting/connection-pool-details";
   return new URL(getBasename() + path, location.origin).href;
-}
-
-const template = `**Describe the bug**
-A clear and concise description of what the bug is.
-
-**Logs**
-Please include javascript console and server logs around the time this bug occurred. For information about how to get these, consult our [bug troubleshooting guide](https://www.metabase.com/docs/latest/troubleshooting-guide/bugs)
-
-**To Reproduce**
-Steps to reproduce the behavior:
-1. Go to '...'
-2. Click on '....'
-3. Scroll down to '....'
-4. See error
-
-**Expected behavior**
-A clear and concise description of what you expected to happen.
-
-**Screenshots**
-If applicable, add screenshots to help explain your problem.
-
-**Severity**
-How severe an issue is this bug to you? Is this annoying, blocking some users, blocking an upgrade or blocking your usage of Metabase entirely?
-Note: the more honest and specific you are here the more we will take you seriously.
-
-**Additional context**
-Add any other context about the problem here.
-
-**Metabase Diagnostic Info**
-`;
-
-function githubIssueLink(bugReportDetails: string) {
-  return (
-    "https://github.com/metabase/metabase/issues/new?title=&labels=.Needs+Triage%2C+Type%3ABug&body=" +
-    encodeURIComponent(template + "\n```json\n" + bugReportDetails + "\n```")
-  );
 }
 
 interface HelpLinkProps {
@@ -124,13 +89,13 @@ export const Help = () => {
             link={
               isPaidPlan
                 ? `https://www.metabase.com/help-premium?utm_source=in-product&utm_medium=troubleshooting&utm_campaign=help&instance_version=${tag}&diag=${compactDetailStringForUrl}`
-                : `https://www.metabase.com/help?utm_source=in-product&utm_medium=troubleshooting&utm_campaign=help&instance_version=${tag}`
+                : RJ_SUPPORT_URL
             }
           />
           <HelpLink
             title={t`Report an issue`}
-            description={t`Create a GitHub issue (includes the diagnostic info below)`}
-            link={githubIssueLink(detailString)}
+            description={t`Create an issue in the RJ Metabase tracker`}
+            link={`${RJ_SUPPORT_URL}/new`}
           />
         </Group>
 

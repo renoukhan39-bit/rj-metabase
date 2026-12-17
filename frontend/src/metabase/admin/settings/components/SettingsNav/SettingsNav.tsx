@@ -49,6 +49,11 @@ export function SettingsNav() {
         {hasJwt && <SettingsNavItem path="authentication/jwt" label="JWT" />}
         {hasOidc && <SettingsNavItem path="authentication/oidc" label="OIDC" />}
       </SettingsNavItem>
+      <SettingsNavItem
+        path="client-branding"
+        label={t`Client branding`}
+        icon="palette"
+      />
       <SettingsNavItem path="domains" label={t`Domains`} icon="globe" />
       {PLUGIN_REMOTE_SYNC.isEnabled ? (
         <PLUGIN_REMOTE_SYNC.SettingsNavItem />
