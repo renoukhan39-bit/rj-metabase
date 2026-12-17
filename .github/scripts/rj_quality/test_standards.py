@@ -48,6 +48,36 @@ class GuardTest(unittest.TestCase):
                 with self.subTest(line=line), self.assertRaises(ValueError):
                     integrity.inspect_files([edit(name, line)], 1)
 
+    def test_policy_examples_are_data_but_directives_are_executable(self):
+        name = ".github/scripts/rj_quality/test_example.py"
+        examples = [
+            '"test.skip()",',
+            'r"pragma: no cover"',
+        ]
+        for line in examples:
+            self.assertTrue(integrity.inspect_file(edit(name, line)))
+        bad = [
+            'self.skipTest("disabled")',
+            '"literal"; self.skipTest("disabled")',
+            '"data" # noqa',
+        ]
+        for line in bad:
+            with self.assertRaises(ValueError):
+                integrity.inspect_file(edit(name, line))
+
+    def test_coverage_reductions_and_disabled_workflows_fail_even_before_review(self):
+        for name, old in (
+            (".github/scripts/rj_quality/coverage.sh", "  services/briefings) minimum=87 ;;"),
+            (".github/scripts/rj_quality/checks.py", '   "test.mjs": ("server.mjs", 90, 87),'),
+            (".github/workflows/billing.yml", "coverage report --fail-under=87"),
+        ):
+            for replacement in ("", old.replace("87", "86")):
+                with self.subTest(name=name), self.assertRaisesRegex(ValueError, "coverage floor"):
+                    integrity.inspect_file(edit(name, replacement, old))
+            self.assertTrue(integrity.inspect_file(edit(name, old.replace("87", "88"), old)))
+        with self.assertRaisesRegex(ValueError, "suppress"):
+            integrity.inspect_file(edit(".github/workflows/test.yml", "  if: false"))
+
     def test_inventory_and_removed_tests_fail_closed(self):
         file = edit("test/session_test.clj", "(is (= 403 status))")
         for files, count in [

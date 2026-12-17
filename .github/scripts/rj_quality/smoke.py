@@ -5,6 +5,8 @@ import secrets
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
+from contracts import verify_contract, verify_dashboard
+
 
 def request(path, data=None, *, session=None, method=None, expected=200):
     headers = {"Content-Type": "application/json"}
@@ -40,6 +42,7 @@ def main():
         return session
 
     owner = login(admin)
+    verify_contract(request("docs/openapi.json", session=owner))
     reader = {
         **admin,
         "last_name": "Reader",
@@ -53,13 +56,14 @@ def main():
     assert request("session/properties", session=owner)["site-name"] == "Quality test"
     request("dashboard", {"name": "Invalid", "cache_ttl": -1}, session=owner, expected=400)
     dashboard = request("dashboard", {"name": "QA dashboard"}, session=owner)
+    verify_dashboard(dashboard, "QA dashboard")
     path = f"dashboard/{dashboard['id']}"
-    assert request(path, session=owner)["name"] == "QA dashboard"
+    verify_dashboard(request(path, session=owner), "QA dashboard", dashboard["id"])
     request(path, {"name": "Saved revision"}, method="PUT", session=owner)
     request(path, expected=401)
     request(path, {"name": "Forbidden"}, method="PUT", expected=401)
     saved = request(path, session=login(admin))
-    assert saved["id"] == dashboard["id"] and saved["name"] == "Saved revision"
+    verify_dashboard(saved, "Saved revision", dashboard["id"])
     print(
         "Verified two roles, denied settings write, invalid input, dashboard edit, anonymous denial and fresh login readback"
     )

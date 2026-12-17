@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -183,6 +184,23 @@ def adapters(changed, full=False):
     ]
 
 
+def native_tests(paths):
+    """Select changed Jest modules and OSS namespaces beyond the fixed roadmap selection."""
+    registered = {path for group in REQUIRED.values() for path in group}
+    registered.add("frontend/src/metabase/admin/settings/components/widgets/SiteUrlWidget.unit.spec.tsx")
+    for path in sorted(paths - registered):
+        if path.startswith("frontend/src/") and path.endswith(
+            (".unit.spec.tsx", ".unit.spec.ts", ".unit.spec.js", ".unit.spec.jsx")
+        ):
+            if not re.fullmatch(r"[a-zA-Z0-9_./@-]+", path):
+                raise ValueError("Register the unusual Jest path explicitly.")
+            yield "jest", path
+        if path.startswith("test/metabase/") and path.endswith("_test.clj"):
+            if not re.fullmatch(r"[a-zA-Z0-9_/]+[.]clj", path):
+                raise ValueError("Register the unusual test namespace explicitly.")
+            yield "clojure", path[5:-4].replace("/", ".").replace("_", "-")
+
+
 def verify_scope(issue, closes, added, changed, current):
     """Check for a changed test the gate runs, including for features beyond the roadmap."""
     touched = changed & current
@@ -226,6 +244,8 @@ def verify_scope(issue, closes, added, changed, current):
     # A fix may extend an existing suite. A new feature can also add its own
     # discovered unittest module or exercise the running app through smoke.py.
     installed = select(current, changed, set())
+    if list(native_tests(touched)):
+        return
     for key in installed:
         if any(regression_file(p) for p in set(REQUIRED.get(key, ())) & touched):
             return

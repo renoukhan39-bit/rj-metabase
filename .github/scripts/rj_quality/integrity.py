@@ -5,6 +5,8 @@ import os
 from pathlib import PurePosixPath
 import re
 import subprocess
+import io
+import tokenize
 
 from evidence import evidence
 
@@ -23,6 +25,9 @@ PROTECTED = (
     ".dockerignore",
     ".gitattributes",
     "package.json",
+    "resources/openapi/",
+    ".github/dependabot",
+    ".lychee",
 )
 TEST = re.compile(r"(^|[/._-])(tests?|spec|smoke|browser|live|e2e|verify|fixtures?|snapshots?)([/._-]|$)")
 CODE = {".clj", ".cljc", ".cljs", ".js", ".jsx", ".ts", ".tsx", ".cjs", ".mjs", ".py", ".sh"}
@@ -41,6 +46,7 @@ FAKE = re.compile(
     re.I,
 )
 SUPPRESS = re.compile(
+    r"^\s*(?:-\s*)?if:\s*(?:false|0|\$\{\{\s*false\s*\}\})\s*(?:#.*)?$|"
     r"continue-on-error\s*:\s*(?:true|\$\{)|\|\|\s*(?:true|:|exit 0)(?:\s|$)|--passWithNoTests|--no-fail\b"
 )
 
@@ -54,6 +60,43 @@ def sensitive(name):
             name,
         )
     )
+
+
+def literal_example(path, line):
+    # Recognize quoted policy examples without executing contributor code.
+    # Changing policy examples still requires independent review.
+    if not (path.startswith(".github/scripts/rj_quality/") and path.endswith(".py")):
+        return False
+    try:
+        tokens = [
+            t
+            for t in tokenize.generate_tokens(io.StringIO(line.strip()).readline)
+            if t.type not in (tokenize.ENDMARKER, tokenize.NEWLINE)
+        ]
+    except (tokenize.TokenError, IndentationError):
+        return False
+    return bool(tokens) and all(
+        token.type == tokenize.STRING
+        or (token.type == tokenize.OP and token.string in {",", ":", "[", "]"})
+        for token in tokens
+    )
+
+
+def floors(name, rows):
+    limits = {}
+    for line in rows:
+        if name.endswith("/coverage.sh"):
+            match = re.fullmatch(r"\s*(\S+)\)\s*minimum=(\d+)\s*;;\s*", line)
+            if match:
+                limits[match[1]] = int(match[2])
+        if name.endswith("/checks.py"):
+            match = re.fullmatch(r'\s*"([^"]+)":\s*\("[^"]+",\s*(\d+),\s*(\d+)\),\s*', line)
+            if match:
+                limits[match[1] + " lines"] = int(match[2])
+                limits[match[1] + " branches"] = int(match[3])
+        if name.startswith(".github/workflows/") and (match := re.search(r"--fail-under[= ](\d+)", line)):
+            limits["minimum"] = int(match[1])
+    return limits
 
 
 def inspect_file(file):
@@ -73,12 +116,19 @@ def inspect_file(file):
             or sum(line.startswith("-") for line in patch.splitlines()) != file["deletions"]
         ):
             raise ValueError("Missing or truncated verification diff. Split large PRs")
+    previous = floors(old, (row[1:] for row in patch.splitlines() if row.startswith("-")))
+    proposed = floors(name, (row[1:] for row in patch.splitlines() if row.startswith("+")))
+    if any(proposed.get(key, -1) < value for key, value in previous.items()):
+        raise ValueError(
+            "Restore the coverage floor. Removed or reduced coverage thresholds are prohibited."
+        )
     for row in patch.splitlines():
         if not row.startswith("+"):
             continue
         line = row[1:]
         if (source or workflow) and (DISABLE.search(line) or FAKE.search(line)):
-            raise ValueError("Disabled check, placeholder or vacuous assertion")
+            if not literal_example(name, line):
+                raise ValueError("Disabled check, placeholder or vacuous assertion")
         if (workflow or (name.endswith(".sh") and sensitive(name))) and SUPPRESS.search(line):
             raise ValueError("Do not suppress a verification failure")
     # Edits that could change the test oracle, discovery or execution require a

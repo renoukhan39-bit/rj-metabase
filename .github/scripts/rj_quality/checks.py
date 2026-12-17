@@ -1,6 +1,7 @@
 """Check actual runner outcomes, including suites that exit zero with no coverage."""
 
 import argparse
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -38,6 +39,17 @@ def complete_tap(output):
             return False
         counts[name] = int(values[0])
     return counts.pop("tests") == counts.pop("pass") > 0 and not any(counts.values())
+
+
+def app_summary(output):
+    """Publish numbers only, even when a test fails with private fixture data."""
+    rows = re.findall(
+        r"^(?:SUMMARY files=\d+ passed=\d+ failed=\d+ skipped=\d+|"
+        r"Ran \d+ tests? in [\d.]+ seconds?|\d+ assertions?, \d+ failures?, \d+ errors?\.)",
+        output,
+        re.M,
+    )
+    return " ".join(rows[:3]) or "Missing test summary"
 
 
 def complete_app_suite(kind, output, minimum):
@@ -176,7 +188,11 @@ if __name__ == "__main__":
     elif args.kind in ("jest", "clojure") and len(args.paths) == 1:
         output = sys.stdin.read()
         print(output, end="")
-        if not complete_app_suite(args.kind, output, int(args.paths[0])):
+        passed = complete_app_suite(args.kind, output, int(args.paths[0]))
+        if os.getenv("GITHUB_ACTIONS") == "true":
+            severity = "notice" if passed else "error"
+            print(f"::{severity}::{args.kind} required {args.paths[0]} or more. {app_summary(output)}")
+        if not passed:
             sys.exit(
                 f"Incomplete or failing {args.kind} test summary. Verify the test selection and reporter."
             )

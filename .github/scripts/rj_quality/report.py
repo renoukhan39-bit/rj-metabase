@@ -36,6 +36,7 @@ def outcomes(steps, is_pr):
         yield "Workspace and billing configuration", status("overlay")
     yield "Production build and integration script", status("integration")
     completed = steps.get("integration", {}).get("outputs", {})
+    yield "Changed native test selection", completed.get("native", "missing")
     for key in sorted(suites - {"briefings"}):
         yield f"Integration completed for {key}", completed.get(key, "missing")
 

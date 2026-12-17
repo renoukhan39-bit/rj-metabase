@@ -161,6 +161,22 @@ class EvidenceTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "documentation-only"):
             verify_scope(24, True, set(), {"README.md"}, {"README.md"})
 
+    def test_registered_native_test_paths_are_real_runner_arguments(self):
+        from plan import native_tests
+
+        ui = "frontend/src/metabase/home/New.unit.spec.tsx"
+        clj = "test/metabase/notification/new_rules_test.clj"
+        self.assertEqual(
+            list(native_tests({ui, clj, *REQUIRED["branding"]})),
+            [("jest", ui), ("clojure", "metabase.notification.new-rules-test")],
+        )
+        for test in (ui, clj):
+            files = {"src/metabase/new.clj", test}
+            verify_scope(24, False, set(), files, files)
+        for bad in ("test/metabase/bad]/other_test.clj", "frontend/src/a\nb.unit.spec.js"):
+            with self.assertRaises(ValueError):
+                list(native_tests({bad}))
+
     def test_future_issue_can_extend_an_installed_suite_but_cannot_delete_its_only_test(self):
         files = set(REQUIRED["billing"])
         test = "services/rj-billing/server.test.js"
@@ -208,7 +224,7 @@ class SummaryTest(unittest.TestCase):
         steps = {key: {"outcome": "success"} for key in ids.split()}
         steps["plan"]["outputs"] = {"suites": "app " + " ".join(REQUIRED)}
         markers = steps["integration"]["outputs"] = {
-            k: "success" for k in {"app", *REQUIRED} - {"briefings"}
+            k: "success" for k in {"app", "native", *REQUIRED} - {"briefings"}
         }
 
         def failed():

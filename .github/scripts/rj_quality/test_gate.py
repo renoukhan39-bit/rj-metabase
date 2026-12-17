@@ -121,6 +121,19 @@ class ResultTest(unittest.TestCase):
                 with self.subTest(extra=extra), self.assertRaises(SystemExit):
                     node_tests([str(module)])
 
+    def test_annotations_only_contain_counts(self):
+        from checks import app_summary
+
+        summary = "Ran 6 tests in 5.2 seconds\n40 assertions, 1 failure, 0 errors."
+        self.assertEqual(
+            app_summary(f"private details\n{summary}\nsensitive reply"), summary.replace("\n", " ")
+        )
+        self.assertEqual(
+            app_summary("SUMMARY files=2 passed=10 failed=0 skipped=0 debug=data"),
+            "SUMMARY files=2 passed=10 failed=0 skipped=0",
+        )
+        self.assertEqual(app_summary("no report"), "Missing test summary")
+
     def test_jest_requires_each_selected_file_with_no_skips(self):
         summary = "SUMMARY files=2 passed=48 failed=0 skipped=0 seconds=14"
         self.assertTrue(complete_app_suite("jest", summary, 2))
@@ -156,18 +169,28 @@ class ResultTest(unittest.TestCase):
                 python_tests(directory)
 
     def test_python_zero_skipped_and_failing_suites_are_errors(self):
-        class Fixture(unittest.TestCase):
-            def skipped(self):
-                self.skipTest("disabled")
-
-            def failing(self):
-                self.fail("regression")
-
-        for name in (None, "skipped", "failing"):
-            with self.subTest(name=name), redirect_stderr(io.StringIO()):
-                suite = unittest.TestSuite([Fixture(name)] if name else [])
-                with (
-                    patch("unittest.defaultTestLoader.discover", return_value=suite),
-                    self.assertRaises(SystemExit),
-                ):
-                    python_tests("fixture")
+        with (
+            patch("unittest.defaultTestLoader.discover", return_value=unittest.TestSuite()),
+            redirect_stderr(io.StringIO()) as empty,
+            self.assertRaisesRegex(SystemExit, "must run at least one test"),
+        ):
+            python_tests("fixture")
+        self.assertIn("Ran 0 tests", empty.getvalue())
+        # Exercise actual file discovery and reporter behavior with a passing sibling.
+        for name, body in {
+            "skipped": 'self.skipTest("disabled")',
+            "failed": 'self.fail("regression")',
+        }.items():
+            with (
+                self.subTest(name=name),
+                TemporaryDirectory() as temp,
+                redirect_stderr(io.StringIO()) as log,
+            ):
+                directory = Path(temp)
+                test = "import unittest\nclass Example(unittest.TestCase):\n    def test_probe(self): "
+                (directory / f"test_{name}_sibling.py").write_text(test + "self.assertEqual(2 + 2, 4)\n")
+                (directory / f"test_{name}_fixture.py").write_text(test + body + "\n")
+                with self.assertRaisesRegex(SystemExit, "no failures or skips"):
+                    python_tests(temp)
+                self.assertIn("Ran 2 tests", log.getvalue())
+                self.assertIn("skipped=1" if name == "skipped" else "failures=1", log.getvalue())

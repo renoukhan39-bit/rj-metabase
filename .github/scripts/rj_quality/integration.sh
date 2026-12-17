@@ -76,6 +76,29 @@ frontend_tests() {
     python3 -B "$here/checks.py" jest "$files"
 }
 
+# The planner returns validated file names and namespace symbols. Never source a PR-provided list.
+extra=$(mktemp)
+python3 -B - "$BASE_SHA" > "$extra" <<'PYTHON'
+import sys
+sys.path.insert(0, ".github/scripts/rj_quality")
+from plan import files, native_tests
+for kind, target in native_tests(files("diff", "--no-renames", "--diff-filter=ACMT", "--name-only", sys.argv[1], "HEAD")):
+    print(kind, target)
+PYTHON
+jest=()
+while read -r kind target; do
+  case "$kind" in
+    jest) jest+=("$target") ;;
+    clojure) backend_tests 1 "[$target]" ;;
+    *) echo "Unexpected native test plan" >&2; exit 1 ;;
+  esac
+done < "$extra"
+rm -f "$extra"
+if (( ${#jest[@]} )); then
+  frontend_tests "${#jest[@]}" --runTestsByPath "${jest[@]}"
+fi
+complete_suite native
+
 if includes branding || includes packs || includes alerts; then
   docker run --rm rj-quality:build bun run type-check
 fi

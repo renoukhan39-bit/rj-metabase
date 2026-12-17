@@ -131,6 +131,15 @@ The gate checks paths and runner outcomes. An independent reviewer must confirm
 that the assertions cover the reported defect and that the release evidence is
 adequate. A changed test file alone cannot establish relevance.
 
+Changed Jest units under `frontend/src` and OSS namespaces matching `test/metabase/**/*_test.clj`
+outside the fixed selection are passed directly to their native runners. Within the
+fixed selection, put a regression into a test that the suite actually executes.
+Use an explicit runner for other conventions. The application smoke test checks
+the live OpenAPI contract for session creation, current user, dashboards, saved
+question queries and notifications. Local contract tests exercise the stored
+specification, including incompatible parameters and missing operations. This is
+a targeted check of critical consumers. Review other schema changes separately.
+
 ## Enforcement and limits
 
 The gate reuses a production image for the ten roadmap suites. Their original
@@ -173,7 +182,7 @@ separately. Pin actions by commit and downloadable tools by checksum.
 `ci-rj-integrity.yml` runs on `pull_request_target` for main using the base commit.
 It reads PR metadata and patches as data and never runs PR code. Its status is
 `RJ policy integrity` on the PR head. Incomplete inventories or truncated code
-diffs, deleted verification files and known suppression patterns fail. Changes
+diffs, deleted verification files, reduced coverage floors and known suppression patterns fail. Changes
 to tests, workflows and controls also need an independent human with write access
 to approve the current revision. After approval, rerun the trusted job or edit
 the PR evidence to refresh the status. Resolve all review conversations. Inspect
