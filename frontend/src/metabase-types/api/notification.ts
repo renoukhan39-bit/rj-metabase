@@ -9,6 +9,8 @@ import type { UserId, UserInfo } from "./user";
 export type NotificationId = number;
 
 export type NotificationCardSendCondition =
+  | "change_up"
+  | "change_down"
   | "goal_above"
   | "goal_below"
   | "has_result";
@@ -18,6 +20,7 @@ type NotificationCardPayload = {
   card?: Card; // hydrated on the BE
   send_once: boolean;
   send_condition: NotificationCardSendCondition;
+  change_bps?: number | null;
 
   id?: number;
   created_at?: string;

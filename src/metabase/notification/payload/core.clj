@@ -119,6 +119,7 @@
     [:notification/card
      [:map
       [:payload [:map
+                 [:period_change {:optional true} [:maybe :map]]
                  [:card_part         [:maybe ::notification.payload.execute/Part]]
                  [:card              :map]
                  [:style             :map]
@@ -189,4 +190,6 @@
   "Warning message for why a notification send was skipped"
   {:empty        (deferred-tru "No results")
    :archived     (deferred-tru "Archived")
-   :goal-not-met (deferred-tru "Goal not met")})
+   :goal-not-met (deferred-tru "Goal not met")
+   :periods-unavailable (deferred-tru "Two complete consecutive periods with a nonzero baseline are required")
+   :change-not-met (deferred-tru "Percentage change threshold not met")})
