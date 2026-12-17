@@ -41,6 +41,14 @@ def outcomes(steps, is_pr):
         yield f"Integration completed for {key}", completed.get(key, "missing")
 
 
+def completion_notice(steps):
+    # GitHub limits annotations per step. Publish one list, using known keys only.
+    outputs = steps.get("integration", {}).get("outputs", {})
+    completed = [key for key in sorted({"app", "native", *REQUIRED}) if outputs.get(key) == "success"]
+    if completed:
+        return "::notice::Completed integration suites " + " ".join(completed)
+
+
 def main():
     steps = json.loads(os.environ["STEP_RESULTS"]) | json.loads(os.environ["PREFLIGHT_RESULTS"])
     rows = list(outcomes(steps, os.environ["GITHUB_EVENT_NAME"] == "pull_request"))
@@ -57,8 +65,11 @@ def main():
                 "\nAutomated checks passed. Review manual evidence, dependencies and approvals.",
                 file=summary,
             )
+    if notice := completion_notice(steps):
+        print(notice)
     if failed:
-        sys.exit("Required checks did not finish successfully — " + ", ".join(failed))
+        print("::error::Required checks did not finish successfully — " + ", ".join(failed))
+        sys.exit(1)
 
 
 if __name__ == "__main__":

@@ -45,8 +45,11 @@ def main():
         return session
 
     owner = login(admin)
-    verify_contract(request("docs/openapi.json", session=owner))
-    print("::notice::The production OpenAPI document passed the consumer contract")
+    referenced = verify_contract(request("docs/openapi.json", session=owner))
+    print(
+        "::notice::The production OpenAPI document passed the consumer contract. "
+        "Resolved references for " + (", ".join(referenced) or "no required string fields")
+    )
     reader = {
         **admin,
         "last_name": "Reader",
@@ -58,6 +61,8 @@ def main():
     request("setting/site-name", {"value": "Forbidden"}, session=limited, method="PUT", expected=403)
     # Site name is only visible to users with settings access.
     assert request("session/properties", session=owner)["site-name"] == "Quality test"
+    request("dashboard", {}, session=owner, expected=400)
+    request("dashboard", {"name": " "}, session=owner, expected=400)
     request("dashboard", {"name": "Invalid", "cache_ttl": -1}, session=owner, expected=400)
     dashboard = request("dashboard", {"name": "QA dashboard"}, session=owner)
     verify_dashboard(dashboard, "QA dashboard")
@@ -85,6 +90,7 @@ def diagnostic(error):
         origin = frames[-1]
         if origin.filename.endswith("contracts.py") and origin.name in (
             "verify_contract",
+            "string_field",
             "verify_dashboard",
         ):
             reason = str(error)

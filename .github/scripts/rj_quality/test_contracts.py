@@ -46,6 +46,48 @@ class ContractTest(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 verify_contract(spec)
 
+    def test_dashboard_name_can_be_a_registered_malli_string(self):
+        spec = deepcopy(self.sample)
+        body = spec["paths"]["/api/dashboard"]["post"]["requestBody"]["content"]["application/json"][
+            "schema"
+        ]
+        name = body["properties"]["name"]
+        body["properties"]["name"] = {"$ref": "#/components/schemas/dashboard.name"}
+        spec["components"] = {
+            "schemas": {
+                "dashboard.name": {"$ref": "#/components/schemas/nonblank"},
+                "nonblank": name,
+            }
+        }
+        self.assertIn("POST /api/dashboard name", verify_contract(spec))
+        body["required"] = []
+        with self.assertRaisesRegex(ValueError, "Required JSON fields"):
+            verify_contract(spec)
+
+    def test_bad_or_external_type_references_must_not_count_as_strings(self):
+        for target in (
+            {"type": "integer"},
+            {"type": ["string", "null"]},
+            {},
+            {"$ref": "#/components/schemas/dashboard.name"},
+            {"$ref": "#/components/schemas/not-found"},
+            {"$ref": "https://example.invalid/not-a-schema"},
+            {"$ref": "#/components/schemas/nonblank", "type": "boolean"},
+        ):
+            spec = deepcopy(self.sample)
+            body = spec["paths"]["/api/dashboard"]["post"]["requestBody"]["content"]["application/json"][
+                "schema"
+            ]
+            spec["components"] = {
+                "schemas": {"nonblank": body["properties"]["name"], "dashboard.name": target}
+            }
+            body["properties"]["name"] = {"$ref": "#/components/schemas/dashboard.name"}
+            with (
+                self.subTest(target=target),
+                self.assertRaisesRegex(ValueError, "POST /api/dashboard name"),
+            ):
+                verify_contract(spec)
+
     def test_reject_wrong_resource_stale_data_and_boolean_ids(self):
         verify_dashboard({"id": 42, "name": "after"}, "after", 42)
         for dashboard in (

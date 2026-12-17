@@ -13,7 +13,7 @@ from checks import python_tests
 from evidence import evidence
 from guide import checked, verify
 from plan import ISSUES, REQUIRED, verify_scope
-from report import outcomes
+from report import completion_notice, outcomes
 
 
 HEAD = "abc1234" + "d" * 33
@@ -242,6 +242,21 @@ class SummaryTest(unittest.TestCase):
             markers[name] = "success"
         del steps["plan"]["outputs"]
         self.assertTrue(failed())
+
+    def test_combined_notice_only_reports_genuine_known_completions(self):
+        markers = {k: "success" for k in {"app", "native", *REQUIRED} - {"briefings"}}
+        steps = {"integration": {"outputs": markers}}
+        self.assertIsNone(completion_notice({}))
+        expected = sorted(markers)
+        self.assertGreater(len(expected), 10)
+        markers["untrusted"] = "success"
+        self.assertEqual(
+            completion_notice(steps), "::notice::Completed integration suites " + " ".join(expected)
+        )
+        markers["app"] = "failure"
+        del markers["billing"]
+        self.assertNotIn("billing", completion_notice(steps))
+        self.assertNotIn("app", completion_notice(steps))
 
     def test_only_markdown_pr_can_have_a_lightweight_plan(self):
         steps = {k: {"outcome": "success"} for k in ("policy", "plan", "issue", "standards")}

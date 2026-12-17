@@ -12,7 +12,31 @@ OPERATIONS = {
 REQUIRED_STRINGS = {"/api/session": {"username", "password"}, "/api/dashboard": {"name"}}
 
 
+def string_field(spec, schema, label):
+    """Follow local Malli references only. Never fetch external schemas."""
+    seen = set()
+    components = spec.get("components", {}).get("schemas", {})
+    while isinstance(schema, dict) and "$ref" in schema:
+        ref = schema["$ref"]
+        prefix = "#/components/schemas/"
+        if (
+            not isinstance(ref, str)
+            or not ref.startswith(prefix)
+            or not ref[len(prefix) :]
+            or "/" in ref[len(prefix) :]
+            or ref in seen
+            or set(schema) - {"$ref", "title", "description"}
+        ):
+            raise ValueError(f"Invalid or circular schema reference for {label}")
+        seen.add(ref)
+        schema = components.get(ref[len(prefix) :].replace("~1", "/").replace("~0", "~"))
+    if not isinstance(schema, dict) or schema.get("type") != "string" or schema.get("nullable"):
+        raise ValueError(f"Missing or non-string schema for {label}")
+    return bool(seen)
+
+
 def verify_contract(spec):
+    referenced = []
     if not spec.get("openapi", "").startswith("3.") or not spec.get("paths"):
         raise ValueError("Expected an OpenAPI 3 document containing operations")
     for path, methods in OPERATIONS.items():
@@ -28,10 +52,13 @@ def verify_contract(spec):
             if path in REQUIRED_STRINGS:
                 fields = REQUIRED_STRINGS[path]
                 schema = op["requestBody"]["content"]["application/json"]["schema"]
-                if set(schema.get("required", [])) != fields or any(
-                    schema["properties"].get(field, {}).get("type") != "string" for field in fields
-                ):
+                if set(schema.get("required", [])) != fields:
                     raise ValueError(f"Required JSON fields changed for {label}")
+                for field in sorted(fields):
+                    field_label = f"{label} {field}"
+                    if string_field(spec, schema["properties"].get(field), field_label):
+                        referenced.append(field_label)
+    return referenced
 
 
 def verify_dashboard(value, name, dashboard_id=None):

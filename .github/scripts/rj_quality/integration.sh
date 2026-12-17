@@ -14,7 +14,7 @@ selected=" ${1:?Missing test plan} "
 includes() { [[ "$selected" == *" $1 "* ]]; }
 # A successful shell exit alone cannot prove that every selected block ran.
 complete_suite() {
-  echo "::notice::Completed integration suite $1"
+  echo "Completed integration suite $1"
   printf '%s=success\n' "$1" >> "${GITHUB_OUTPUT:?Missing Actions step output}"
 }
 
