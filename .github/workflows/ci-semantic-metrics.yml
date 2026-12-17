@@ -38,7 +38,7 @@ jobs:
           tar -xzf "$archive" spicedb
           echo "SPICEDB_BIN=$RUNNER_TEMP/spicedb" >> "$GITHUB_ENV"
       - name: Build the RJ Metabase production image
-        run: docker build -f Dockerfile.local -t rj-metabase:metrics .
+        run: bash .github/scripts/rj_quality/build-image.sh -t rj-metabase:metrics
       - name: Compare saved charts and metrics on PostgreSQL and SQLite
         env:
           PGPORT: "55441"

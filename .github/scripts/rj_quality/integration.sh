@@ -14,6 +14,7 @@ selected=" ${1:?Missing test plan} "
 includes() { [[ "$selected" == *" $1 "* ]]; }
 # A successful shell exit alone cannot prove that every selected block ran.
 complete_suite() {
+  echo "::notice::Completed integration suite $1"
   printf '%s=success\n' "$1" >> "${GITHUB_OUTPUT:?Missing Actions step output}"
 }
 
@@ -53,13 +54,16 @@ finish_stack() {
 }
 
 echo "::group::Production image and role checks"
-docker build --target build -f Dockerfile.local -t rj-quality:build .
+bash "$here/build-image.sh" --target build -t rj-quality:build
 bash "$here/application-lint.sh" "${BASE_SHA:?Missing base commit}"
-docker build -f Dockerfile.local -t rj-metabase:local .
+bash "$here/build-image.sh" -t rj-metabase:local
 start_stack quality-core
-python3 -B "$here/smoke.py"
+# A contract failure is still fatal. Tear down its stack and gather the
+# independent feature results before returning the failure to the gate.
+smoke_exit=0
+python3 -B "$here/smoke.py" || smoke_exit=$?
 finish_stack
-complete_suite app
+if (( smoke_exit == 0 )); then complete_suite app; fi
 echo "::endgroup::"
 
 # Reuse the production build stage. These test trees are excluded by .dockerignore.
@@ -203,3 +207,5 @@ if includes connectors; then
   complete_suite connectors
   echo "::endgroup::"
 fi
+
+exit "$smoke_exit"

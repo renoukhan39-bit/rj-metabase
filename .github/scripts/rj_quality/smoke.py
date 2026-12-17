@@ -2,6 +2,8 @@
 
 import json
 import secrets
+import sys
+import traceback
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -15,7 +17,8 @@ def request(path, data=None, *, session=None, method=None, expected=200):
     body = None if data is None else json.dumps(data).encode()
     req = Request("http://127.0.0.1:8080/api/" + path, body, headers, method=method)
     try:
-        with urlopen(req, timeout=60) as response:
+        # The jar generates its entire OpenAPI document on the first request.
+        with urlopen(req, timeout=180 if path == "docs/openapi.json" else 60) as response:
             if response.status != expected:
                 raise AssertionError(f"{path} returned {response.status}, expected {expected}")
             return json.load(response)
@@ -43,6 +46,7 @@ def main():
 
     owner = login(admin)
     verify_contract(request("docs/openapi.json", session=owner))
+    print("::notice::The production OpenAPI document passed the consumer contract")
     reader = {
         **admin,
         "last_name": "Reader",
@@ -69,5 +73,29 @@ def main():
     )
 
 
+def diagnostic(error):
+    """Publish the call site and expected codes. Never print bodies or tokens."""
+    frames = traceback.extract_tb(error.__traceback__)
+    sites = [
+        f"{f.name} line {f.lineno}" for f in frames if f.filename.endswith(("contracts.py", "smoke.py"))
+    ]
+    reason = type(error).__name__
+    if isinstance(error, (ValueError, AssertionError)) and frames:
+        # Only these exceptions have messages made entirely from our own constants and HTTP codes.
+        origin = frames[-1]
+        if origin.filename.endswith("contracts.py") and origin.name in (
+            "verify_contract",
+            "verify_dashboard",
+        ):
+            reason = str(error)
+        elif origin.name == "request" and isinstance(error, AssertionError):
+            reason = str(error)
+    return f"Production API check failed at {', '.join(sites)} ({reason})"
+
+
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (Exception, SystemExit) as error:
+        print("::error::" + diagnostic(error), file=sys.stderr)
+        raise
