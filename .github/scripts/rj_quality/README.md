@@ -204,12 +204,21 @@ requirements. This comparison cannot clear historical dependencies, dynamically
 resolved Maven transitives, container layers or downloads in scripts. Audit those
 separately. Pin actions by commit and downloadable tools by checksum.
 
-`ci-rj-integrity.yml` runs on `pull_request_target` for main using the base commit.
-It reads PR metadata and patches as data and never runs PR code. Its status is
+`ci-rj-integrity.yml` runs from `main` when GitHub starts and completes
+**RJ pull request checks**. The `workflow_run` trigger works with GitHub's
+[default public repository policy](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target#default-policy-for-pull_request_target).
+Leave that policy enabled. The first event marks the PR head pending. At
+completion the trusted job verifies the originating workflow path, repository,
+source branch and SHA against a unique open PR. This works even when GitHub
+omits the list of linked PRs on a fork run. The latest attempt must have
+succeeded. A moved target or stale result needs a new verification.
+
+The trusted job reads metadata and patches as data and never runs PR code.
+It checks out the default branch commit associated with the trusted event. Its status is
 `RJ policy integrity` on the PR head. Incomplete inventories or truncated code
 diffs, deleted verification files, reduced coverage floors and known suppression patterns fail. Changes
 to tests, workflows and controls also need an independent human with write access
-to approve the current revision. After approval, rerun the trusted job or edit
+to approve the current revision. After approval, rerun the completed trusted review or edit
 the PR evidence to refresh the status. Resolve all review conversations. Inspect
 any replacement assertion for semantic equivalence and useful failure behavior.
 Do not give this job secrets, PR artifacts, untrusted executables or caches.
