@@ -18,50 +18,111 @@ SYNC = "services/data-sync/"
 GATE = Path(".github/scripts/rj_quality")
 PRODUCT_ROOTS = ("src/", "frontend/src/", "enterprise/", "modules/", "services/", "deploy/", "resources/")
 REQUIRED = {
-    "branding": ("bin/verify-rj-branding", "docker-compose.domain.yml",
-                 SETTINGS + "ClientBrandingSettingsPage.tsx", SETTINGS + "ClientBrandingSettingsPage.unit.spec.tsx",
-                 SETTINGS + "read-brand-logo.unit.spec.ts", "frontend/src/metabase/common/hooks/use-help-link.unit.spec.ts",
-                 "frontend/src/metabase/selectors/selectors.unit.spec.ts", "test/metabase/appearance/settings_test.clj",
-                 "frontend/src/metabase/home/components/Onboarding/tests/common.unit.spec.tsx",
-                 "frontend/src/metabase/dashboard/components/ParameterLinkedFilters/ParameterLinkedFilters.unit.spec.tsx",
-                 "test/metabase/channel/template/handlebars_test.clj"),
-    "workspaces": ("deploy/workspaces/compose.py", "deploy/workspaces/admin.py", "deploy/workspaces/smoke.sh",
-                   "deploy/workspaces/test_admin.py", "deploy/workspaces/test_compose.py"),
-    "billing": ("services/rj-billing/server.js", "services/rj-billing/server.test.js",
-                "services/rj-billing/test_workspaces.py", "services/rj-billing/live.py",
-                "services/rj-billing/postgres_live.py", "services/rj-billing/workspaces.py",
-                "src/metabase/rj_billing/core.clj", "docker-compose.billing.yml"),
-    "packs": ("resources/automagic_dashboards/table/TransactionTable/RetailSales.yaml",
-              XRAYS + "AutomaticDashboardApp.unit.spec.tsx", "test/metabase/xrays/api/automagic_dashboards_test.clj"),
-    "portals": ("deploy/client-portals/server.mjs", "deploy/client-portals/test/portal.test.mjs",
-                "deploy/client-portals/test/live_metabase.py", "docker-compose.portals.yml"),
-    "alerts": (ALERTS + "period-change.ts", ALERTS + "period-change.unit.spec.ts",
-               ALERTS + "modals/CreateOrEditQuestionAlertModal/CreateOrEditQuestionAlertModal.unit.spec.tsx",
-               "test/metabase/app_db/schema_migrations_test.clj",
-               "test/metabase/notification/api/notification_test.clj",
-               "test/metabase/notification/payload/impl/card_test.clj",
-               "resources/migrations/2026/20261210_notification_card_change_bps.yaml"),
-    "ask": ("services/ask-ai/server.mjs", "services/ask-ai/test.mjs", "services/ask-ai/live.mjs",
-            "docker-compose.ask-ai.yml"),
-    "briefings": ("services/briefings/briefings.py", "services/briefings/test_briefings.py",
-                  "services/briefings/test_delivery.py", "docker-compose.briefings.yml"),
-    "sync": (SYNC + "worker.py", SYNC + "test_sync.py", SYNC + "browser.py", SYNC + "live.py",
-             "test/metabase/upload/parsing_test.clj", "docker-compose.data-sync.yml"),
+    "branding": (
+        "bin/verify-rj-branding",
+        "docker-compose.domain.yml",
+        SETTINGS + "ClientBrandingSettingsPage.tsx",
+        SETTINGS + "ClientBrandingSettingsPage.unit.spec.tsx",
+        SETTINGS + "read-brand-logo.unit.spec.ts",
+        "frontend/src/metabase/common/hooks/use-help-link.unit.spec.ts",
+        "frontend/src/metabase/selectors/selectors.unit.spec.ts",
+        "test/metabase/appearance/settings_test.clj",
+        "frontend/src/metabase/home/components/Onboarding/tests/common.unit.spec.tsx",
+        "frontend/src/metabase/dashboard/components/ParameterLinkedFilters/ParameterLinkedFilters.unit.spec.tsx",
+        "test/metabase/channel/template/handlebars_test.clj",
+    ),
+    "workspaces": (
+        "deploy/workspaces/compose.py",
+        "deploy/workspaces/admin.py",
+        "deploy/workspaces/smoke.sh",
+        "deploy/workspaces/test_admin.py",
+        "deploy/workspaces/test_compose.py",
+    ),
+    "billing": (
+        "services/rj-billing/server.js",
+        "services/rj-billing/server.test.js",
+        "services/rj-billing/test_workspaces.py",
+        "services/rj-billing/live.py",
+        "services/rj-billing/postgres_live.py",
+        "services/rj-billing/workspaces.py",
+        "src/metabase/rj_billing/core.clj",
+        "docker-compose.billing.yml",
+    ),
+    "packs": (
+        "resources/automagic_dashboards/table/TransactionTable/RetailSales.yaml",
+        XRAYS + "AutomaticDashboardApp.unit.spec.tsx",
+        "test/metabase/xrays/api/automagic_dashboards_test.clj",
+    ),
+    "portals": (
+        "deploy/client-portals/server.mjs",
+        "deploy/client-portals/test/portal.test.mjs",
+        "deploy/client-portals/test/live_metabase.py",
+        "docker-compose.portals.yml",
+    ),
+    "alerts": (
+        ALERTS + "period-change.ts",
+        ALERTS + "period-change.unit.spec.ts",
+        ALERTS + "modals/CreateOrEditQuestionAlertModal/CreateOrEditQuestionAlertModal.unit.spec.tsx",
+        "test/metabase/app_db/schema_migrations_test.clj",
+        "test/metabase/notification/api/notification_test.clj",
+        "test/metabase/notification/payload/impl/card_test.clj",
+        "resources/migrations/2026/20261210_notification_card_change_bps.yaml",
+    ),
+    "ask": (
+        "services/ask-ai/server.mjs",
+        "services/ask-ai/test.mjs",
+        "services/ask-ai/live.mjs",
+        "docker-compose.ask-ai.yml",
+    ),
+    "briefings": (
+        "services/briefings/briefings.py",
+        "services/briefings/test_briefings.py",
+        "services/briefings/test_delivery.py",
+        "docker-compose.briefings.yml",
+    ),
+    "sync": (
+        SYNC + "worker.py",
+        SYNC + "test_sync.py",
+        SYNC + "browser.py",
+        SYNC + "live.py",
+        "test/metabase/upload/parsing_test.clj",
+        "docker-compose.data-sync.yml",
+    ),
     "connectors": (SYNC + "business.py", SYNC + "test_business.py", SYNC + "test_business_live.py"),
 }
-ISSUES = {2: "branding", 3: "workspaces", 4: "billing", 8: "packs", 10: "portals",
-          12: "alerts", 15: "ask", 17: "briefings", 19: "sync", 21: "connectors"}
+ISSUES = {
+    2: "branding",
+    3: "workspaces",
+    4: "billing",
+    8: "packs",
+    10: "portals",
+    12: "alerts",
+    15: "ask",
+    17: "briefings",
+    19: "sync",
+    21: "connectors",
+}
 WORKFLOWS = {
-    "branding": "rj-branding", "workspaces": "rj-workspaces", "billing": "rj-billing",
-    "packs": "dashboard-packs", "portals": "client-portals", "alerts": "money-alerts",
-    "ask": "ask-ai", "briefings": "briefings", "sync": "data-sync", "connectors": "business-connectors",
+    "branding": "rj-branding",
+    "workspaces": "rj-workspaces",
+    "billing": "rj-billing",
+    "packs": "dashboard-packs",
+    "portals": "client-portals",
+    "alerts": "money-alerts",
+    "ask": "ask-ai",
+    "briefings": "briefings",
+    "sync": "data-sync",
+    "connectors": "business-connectors",
 }
 
 
 def select(current, changed, closing, full=False):
     known = current | changed
-    suites = {key for key, paths in REQUIRED.items()
-              if paths[0] in known or f".github/workflows/ci-{WORKFLOWS[key]}.yml" in known}
+    suites = {
+        key
+        for key, paths in REQUIRED.items()
+        if paths[0] in known or f".github/workflows/ci-{WORKFLOWS[key]}.yml" in known
+    }
     suites.update(ISSUES[n] for n in closing if n in ISSUES)
     if "ask" in suites:
         suites.add("billing")
@@ -69,8 +130,10 @@ def select(current, changed, closing, full=False):
         suites.add("sync")
     missing = [path for key in sorted(suites) for path in REQUIRED[key] if path not in current]
     if missing:
-        raise ValueError("Missing implementation, dependency or regression suite. Restore or update the gate for "
-                         + ", ".join(missing))
+        raise ValueError(
+            "Missing implementation, dependency or regression suite. Restore or update the gate for "
+            + ", ".join(missing)
+        )
     if not full and changed and all(p.endswith((".md", ".mdx")) for p in changed) and not closing:
         return []
     return ["app", *sorted(suites)]
@@ -79,8 +142,45 @@ def select(current, changed, closing, full=False):
 def regression_file(path):
     """Recognize the test files used by the installed feature runners."""
     name = Path(path).name
-    return (name.startswith("test_") or ".spec." in name or ".test." in name
-            or name.endswith("_test.clj") or name in {"test.mjs", "live.mjs", "live.py", "smoke.sh"})
+    return (
+        name.startswith("test_")
+        or ".spec." in name
+        or ".test." in name
+        or name.endswith("_test.clj")
+        or name in {"test.mjs", "live.mjs", "live.py", "smoke.sh"}
+    )
+
+
+ADAPTERS = {
+    "metrics": (
+        "services/semantic-metrics/",
+        ".github/scripts/rj_quality/test_semantic_metrics.py",
+        ".github/workflows/ci-semantic-metrics.yml",
+        "src/metabase/metrics/",
+        "src/metabase/queries_rest/api/card.clj",
+    ),
+    "federation": (
+        "services/federation/",
+        ".github/scripts/rj_quality/test_federation.py",
+        ".github/workflows/ci-federated-joins.yml",
+        "modules/drivers/clickhouse/",
+    ),
+}
+
+
+def adapters(changed, full=False):
+    common = (
+        "src/metabase/query_processor/",
+        "src/metabase/permissions/",
+        "Dockerfile.local",
+        ".github/workflows/ci-rj-quality.yml",
+        ".github/scripts/rj_quality/plan.py",
+    )
+    return [
+        name
+        for name, paths in ADAPTERS.items()
+        if full or any(path.startswith(paths + common) for path in changed)
+    ]
 
 
 def verify_scope(issue, closes, added, changed, current):
@@ -96,10 +196,33 @@ def verify_scope(issue, closes, added, changed, current):
                 raise ValueError(f"Include a regression test for #{issue} in the feature PR.")
             covered = True
     code = {p for p in changed if not p.endswith((".md", ".mdx"))}
+    if closes and not code:
+        raise ValueError(
+            "Use a reference for documentation-only work. A feature closure requires code and a regression."
+        )
+    adapter_tests = {
+        "services/federation/": {
+            ".github/scripts/rj_quality/test_federation.py",
+            "services/federation/tests/test_join.py",
+            "services/federation/tests/test_flight.py",
+        },
+        "services/semantic-metrics/": {
+            ".github/scripts/rj_quality/test_semantic_metrics.py",
+            "services/semantic-metrics/test_metrics.py",
+            "services/semantic-metrics/test_publisher.py",
+        },
+    }
+    for root, tests in adapter_tests.items():
+        if any(path.startswith(root) for path in code):
+            if not tests & touched:
+                raise ValueError(f"Change an executed regression for {root}")
+            covered = True
     if covered or not code or (not closes and not any(p.startswith(PRODUCT_ROOTS) for p in code)):
         return
     if issue == 1:
-        raise ValueError("Link the implementation issue for product changes. Reserve Refs #1 for maintenance.")
+        raise ValueError(
+            "Link the implementation issue for product changes. Reserve Refs #1 for maintenance."
+        )
     # A fix may extend an existing suite. A new feature can also add its own
     # discovered unittest module or exercise the running app through smoke.py.
     installed = select(current, changed, set())
@@ -107,11 +230,14 @@ def verify_scope(issue, closes, added, changed, current):
         if any(regression_file(p) for p in set(REQUIRED.get(key, ())) & touched):
             return
     if str(GATE / "smoke.py") in touched or any(
-            Path(p).parent == GATE and Path(p).match("test_*.py") and Path(p).stem.isidentifier()
-            for p in touched):
+        Path(p).parent == GATE and Path(p).match("test_*.py") and Path(p).stem.isidentifier()
+        for p in touched
+    ):
         return
-    raise ValueError(f"Add a regression for #{issue} to a suite run by this gate. "
-                     "Extend smoke.py, add a test_*.py module in .github/scripts/rj_quality or register a suite.")
+    raise ValueError(
+        f"Add a regression for #{issue} to a suite run by this gate. "
+        "Extend smoke.py, add a test_*.py module in .github/scripts/rj_quality or register a suite."
+    )
 
 
 def files(*args):
@@ -156,6 +282,7 @@ def main():
     if args.ci:
         with open(os.environ["GITHUB_OUTPUT"], "a") as output:
             print(f"suites={plan}", file=output)
+            print("adapters=" + " ".join(adapters(changed, full)), file=output)
             print(f"markdown={int(not suites)}", file=output)
             if issue is not None:
                 print(f"issue={issue}", file=output)
@@ -165,11 +292,18 @@ def main():
             if issue is not None:
                 print(f"Linked issue #{issue} · Tested head `{head}` · Base `{base}`\n", file=summary)
             print("Planned suites — " + (plan or "Markdown only, no runtime changes"), file=summary)
-            print("\nSee the individual steps for results. Provider fixtures do not verify live accounts.", file=summary)
+            print(
+                "\nSee the individual steps for results. Provider fixtures do not verify live accounts.",
+                file=summary,
+            )
 
 
 if __name__ == "__main__":
     try:
         main()
     except ValueError as error:
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            print(
+                "::error::PR preflight failed. Check the issue, full head SHA, evidence, checklist and selected regressions."
+            )
         sys.exit(str(error))

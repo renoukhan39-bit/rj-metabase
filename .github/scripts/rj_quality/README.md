@@ -1,5 +1,9 @@
 # RJ quality gate
 
+Read the [mandatory guide](../../../CONTRIBUTING.md), [pinned issue #28](https://github.com/renoukhan39-bit/rj-metabase/issues/28)
+and [defect analysis](REVIEW.md) first. When the policy changes, update the issue body from the root guide
+and run `python3 -B .github/scripts/rj_quality/guide.py` to check the entry points.
+
 ## Before opening or updating a PR
 
 1. Read [tracker #1](https://github.com/renoukhan39-bit/rj-metabase/issues/1), its
@@ -15,7 +19,12 @@
    Replace the base and draft path with the actual values.
 
 ```sh
-python3 -B .github/scripts/rj_quality/checks.py python .github/scripts/rj_quality
+python3 -m pip install coverage==7.10.7 ruff==0.14.5 PyYAML==6.0.3
+tools=$(mktemp -d)
+bash .github/scripts/rj_quality/install-tools.sh "$tools"
+export PATH="$tools:$PATH"
+bash .github/scripts/rj_quality/coverage.sh .github/scripts/rj_quality
+bash .github/scripts/rj_quality/standards.sh origin/main
 bash -n .github/scripts/rj_quality/integration.sh
 docker compose -f docker-compose.local.yml config --quiet
 docker build -f Dockerfile.local -t rj-metabase:local .
@@ -23,7 +32,7 @@ git rev-parse HEAD
 python3 -B .github/scripts/rj_quality/plan.py --base origin/main --body /path/to/pr.md
 ```
 
-Use Python 3.12, Node.js 22, Bash and Git. Run the planner from a clean checkout that includes
+Use Python 3.12, Node.js 22, Bash, Git LFS, jq, ShellCheck and gh. The checksum-verified installer targets Linux x86-64. It installs actionlint 1.7.12, Gitleaks 8.30.1 and lychee 0.24.2. Authenticate gh for advisory checks. Run the planner from a clean checkout that includes
 the current base. For a stacked PR, use the parent branch as the base. The planner
 prints the suites it would run. It does not execute them. The integration script
 requires a disposable GitHub-hosted runner, dedicated ports and temporary volumes.
@@ -36,12 +45,12 @@ Use `Refs #24` or `Refs #25` for a feature tracked directly on those roadmaps.
 Closing keywords are reserved for standalone issues.
 Complete the three-column table under `### Requirements and dependencies`.
 Describe how to reproduce and verify the result. This example illustrates the
-format of the last two required sections. Replace all values with real observations.
+format of the test and handoff sections. Include the checked mandatory checklist from the PR template as well. Replace all values with real observations.
 
 ```md
 ### Test evidence
 
-- Tested `abc1234` on Debian 13 with Python 3.12
+- Tested `abc1234ddddddddddddddddddddddddddddddddd` on Debian 13 with Python 3.12
 - PASS `python3 -B -m unittest discover -s deploy/workspaces -v` — 16 passed, 0 failed, 0 skipped
 
 ### Handoff
@@ -50,7 +59,7 @@ format of the last two required sections. Replace all values with real observati
 - Remaining release operator verifies replacement-host recovery on staging.
 ```
 
-Use the current PR head, 7 to 40 hexadecimal digits, and one line per test command.
+Use the current PR head, all 40 hexadecimal digits, and one line per test command.
 Refresh it after every push. Record real failures, skips or unverified required tests
 in the evidence section. The job stays red until these are resolved and rerun.
 Describe non-counted build results, earlier failures and fixtures outside that section.
@@ -122,19 +131,71 @@ The gate checks paths and runner outcomes. An independent reviewer must confirm
 that the assertions cover the reported defect and that the release evidence is
 adequate. A changed test file alone cannot establish relevance.
 
-## Require the check on main
+## Enforcement and limits
 
-1. After review and adoption, confirm the workflow is on `main` and a PR run
-   has reported **RJ quality gate** from GitHub Actions.
-2. An administrator can import [main-ruleset.json](main-ruleset.json) under
+The gate reuses a production image for the ten roadmap suites. Their original
+workflows remain available on demand. For adapter and shared query or security
+changes, `plan.py` requests the relevant reusable metrics and federation workflows,
+including their production tests and 85% coverage floors. Full rehearsals select
+both. The final job requires a successful preflight, Linux verification, portal
+contracts on macOS with Node 24 and every selected adapter. Unexpected skips,
+cancellation and missing results fail the decision.
+
+| Unit-test scope | Minimum lines | Minimum branches |
+| --- | --- | --- |
+| Gate Python | 71% | Review decisions separately |
+| Workspaces | 77% | Review decisions separately |
+| Billing renderer | 89% | Review decisions separately |
+| Briefings | 87% | Review decisions separately |
+| Sync and connectors | 90% | Review decisions separately |
+| Billing Node | 95% | 85% |
+| Ask AI including billing | 83% | 65% |
+| Portal Node | 87% | 92% |
+
+These are measured service or runner floors. Python excludes test code and live
+harnesses invoked separately. Node measures imported modules and excludes test
+files. Neither measures whole-product coverage. Check changed branches and
+error handling during review, including code outside these denominators.
+
+Preflight scans added lines with Gitleaks, checks changed workflows and shell
+scripts, runs Ruff lint, selected security rules and formatting on changed Python,
+and checks documentation links for docs changes. The build runs the standalone
+classpath check, in-product link verification, Oxlint and Oxfmt for changed scripts
+and clj-kondo and cljfmt for changed Clojure. Use the shipped versions.
+
+`dependencies.py` queries GitHub's reviewed advisory database for newly resolved
+versions from Bun, npm, uv, pinned Python manifests and literal tools.deps Maven
+coordinates. It fails on reported advisories, scanner errors or unpinned Python
+requirements. This comparison cannot clear historical dependencies, dynamically
+resolved Maven transitives, container layers or downloads in scripts. Audit those
+separately. Pin actions by commit and downloadable tools by checksum.
+
+`ci-rj-integrity.yml` runs on `pull_request_target` for main using the base commit.
+It reads PR metadata and patches as data and never runs PR code. Its status is
+`RJ policy integrity` on the PR head. Incomplete inventories or truncated code
+diffs, deleted verification files and known suppression patterns fail. Changes
+to tests, workflows and controls also need an independent human with write access
+to approve the current revision. After approval, rerun the trusted job or edit
+the PR evidence to refresh the status. Resolve all review conversations. Inspect
+any replacement assertion for semantic equivalence and useful failure behavior.
+Do not give this job secrets, PR artifacts, untrusted executables or caches.
+
+## Require the checks on main
+
+1. Confirm both workflows exist on `main`. The trusted status can first run on a
+   subsequent PR to that branch. Verify its publisher and the quality gate on a real PR.
+2. A repository administrator can import [main-ruleset.json](main-ruleset.json) under
    [Settings → Rules → Rulesets](https://github.com/renoukhan39-bit/rj-metabase/settings/rules).
-   Check for existing protections first. The proposed rule applies only to `main`,
-   requires up-to-date changes, has no bypass list and also affects direct pushes.
-   Review these choices before activation. Committing this JSON has no settings effect.
-3. Use a disposable PR to verify that a missing result produces a red check and
-   that GitHub blocks merging. Restore genuine evidence and verify the current
-   run. Refresh existing PRs against the adopted workflow in dependency order.
-   The reviewer checks approval, conversations and external verification separately.
+   Check existing rules first. The proposed rule applies to `main`, pins both contexts
+   to GitHub Actions, requires an up-to-date branch, independent approval of the
+   last push, applicable code owners and resolved threads. It dismisses stale
+   reviews and blocks direct pushes, deletion and force pushes without a bypass list.
+   Confirm eligible reviewers have write access. Committing JSON alone changes no settings.
+3. Read the effective rules with `gh api repos/renoukhan39-bit/rj-metabase/rules/branches/main`.
+   Use a disposable PR to verify that a missing result or failed check blocks merge.
+   Restore genuine evidence and verify success on the updated revision. The trusted
+   status targets PR heads. Keep merge queues off until trusted status reporting
+   also covers synthetic queue revisions.
 
 [GitHub ruleset management](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/managing-rulesets-for-a-repository)
 · [Required check troubleshooting](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks)

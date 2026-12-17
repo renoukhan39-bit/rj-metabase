@@ -1,15 +1,15 @@
 name: Scheduled briefings
 on:
-  pull_request:
-    paths: ["services/briefings/**", "docker-compose.briefings.yml", ".github/workflows/ci-briefings.yml"]
+  # PR coverage runs in ci-rj-quality.yml against the combined application.
   workflow_dispatch:
+
 permissions:
   contents: read
 jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - uses: actions/setup-python@v5

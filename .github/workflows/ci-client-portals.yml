@@ -1,12 +1,7 @@
 name: Client portals
 
 on:
-  pull_request:
-    paths:
-      - "src/metabase/embedding_rest/**"
-      - "deploy/client-portals/**"
-      - "docker-compose.portals.yml"
-      - ".github/workflows/ci-client-portals.yml"
+  # PR coverage runs in ci-rj-quality.yml against the combined application.
   workflow_dispatch:
 
 permissions:
@@ -17,11 +12,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           lfs: true
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
       - name: Test and build the portal distribution
@@ -31,7 +26,8 @@ jobs:
           npm run build
       - name: Verify Compose configuration and build both production images
         run: |
-          export MB_EMBEDDING_SECRET_KEY="$(openssl rand -hex 32)"
+          export MB_EMBEDDING_SECRET_KEY
+          MB_EMBEDDING_SECRET_KEY="$(openssl rand -hex 32)"
           echo "::add-mask::$MB_EMBEDDING_SECRET_KEY"
           echo "MB_EMBEDDING_SECRET_KEY=$MB_EMBEDDING_SECRET_KEY" >> "$GITHUB_ENV"
           export RJ_PORTAL_CONFIG="$PWD/deploy/client-portals/portals.example.json"

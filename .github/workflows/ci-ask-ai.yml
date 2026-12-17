@@ -1,14 +1,8 @@
 name: Ask AI
 on:
-  pull_request:
-    paths:
-      - services/ask-ai/**
-      - services/rj-billing/**
-      - src/metabase/rj_billing/**
-      - docker-compose.ask-ai.yml
-      - docker-compose.billing.yml
-      - .github/workflows/ci-ask-ai.yml
+  # PR coverage runs in ci-rj-quality.yml against the combined application.
   workflow_dispatch:
+
 permissions:
   contents: read
 jobs:
@@ -16,10 +10,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
       - run: npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts playwright@1.66.0
@@ -32,11 +26,11 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
           lfs: true
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
       - name: Test two Metabase roles and real quota decisions in a disposable stack
@@ -45,7 +39,8 @@ jobs:
           RJ_WORKSPACE_OWNER: admin@example.org
         run: |
           RJ_BILLING_TEST=1 node --test --test-name-pattern='billing service' services/ask-ai/test.mjs
-          export RJ_BILLING_KEY="$(openssl rand -hex 32)"
+          export RJ_BILLING_KEY
+          RJ_BILLING_KEY="$(openssl rand -hex 32)"
           echo "::add-mask::$RJ_BILLING_KEY"
           docker compose -p ask-test -f docker-compose.local.yml -f docker-compose.billing.yml up -d --build
           curl --fail --retry 100 --retry-delay 3 --retry-all-errors --max-time 10 --retry-max-time 360 -sS http://127.0.0.1:8080/api/health

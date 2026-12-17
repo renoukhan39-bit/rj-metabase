@@ -1,12 +1,7 @@
 name: Federated joins
 
 on:
-  pull_request:
-    paths:
-      - services/federation/**
-      - .github/scripts/rj_quality/test_federation.py
-      - .github/workflows/ci-federated-joins.yml
-      - modules/drivers/clickhouse/**
+  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -17,11 +12,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           lfs: true
           persist-credentials: false
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.12"
       - name: Install the Flight service and test tools

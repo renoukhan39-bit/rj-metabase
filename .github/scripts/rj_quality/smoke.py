@@ -26,8 +26,12 @@ def main():
     token = request("session/properties").get("setup-token")
     if not token or not __debug__:
         raise SystemExit("Expected a fresh test instance with assertions enabled")
-    admin = {"first_name": "QA", "last_name": "Admin", "email": "admin@example.org",
-             "password": "Rj1!" + secrets.token_hex(20)}
+    admin = {
+        "first_name": "QA",
+        "last_name": "Admin",
+        "email": "admin@example.org",
+        "password": "Rj1!" + secrets.token_hex(20),
+    }
     request("setup", {"token": token, "user": admin, "prefs": {"site_name": "Quality test"}})
 
     def login(user):
@@ -36,8 +40,12 @@ def main():
         return session
 
     owner = login(admin)
-    reader = {**admin, "last_name": "Reader", "email": "reader@example.org",
-              "password": "Rj1!" + secrets.token_hex(20)}
+    reader = {
+        **admin,
+        "last_name": "Reader",
+        "email": "reader@example.org",
+        "password": "Rj1!" + secrets.token_hex(20),
+    }
     request("user", reader, session=owner)
     limited = login(reader)
     request("setting/site-name", {"value": "Forbidden"}, session=limited, method="PUT", expected=403)
@@ -52,7 +60,9 @@ def main():
     request(path, {"name": "Forbidden"}, method="PUT", expected=401)
     saved = request(path, session=login(admin))
     assert saved["id"] == dashboard["id"] and saved["name"] == "Saved revision"
-    print("Verified two roles, denied settings write, invalid input, dashboard edit, anonymous denial and fresh login readback")
+    print(
+        "Verified two roles, denied settings write, invalid input, dashboard edit, anonymous denial and fresh login readback"
+    )
 
 
 if __name__ == "__main__":

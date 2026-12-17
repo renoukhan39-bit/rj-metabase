@@ -12,6 +12,7 @@ def outcomes(steps, is_pr):
         return steps.get(key, {}).get("outcome", "missing")
 
     yield "Gate tests and Compose configuration", status("policy")
+    yield "Security, lint, formatting and dependencies", status("standards")
     yield "Issue, evidence and test selection", status("plan")
     if is_pr:
         yield "GitHub issue verification", status("issue")
@@ -40,7 +41,7 @@ def outcomes(steps, is_pr):
 
 
 def main():
-    steps = json.loads(os.environ["STEP_RESULTS"])
+    steps = json.loads(os.environ["STEP_RESULTS"]) | json.loads(os.environ["PREFLIGHT_RESULTS"])
     rows = list(outcomes(steps, os.environ["GITHUB_EVENT_NAME"] == "pull_request"))
     failed = [name for name, outcome in rows if outcome != "success"]
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
@@ -51,7 +52,10 @@ def main():
         if failed:
             print("\n**Hold.** Check the first failing step. Later checks may not have run.", file=summary)
         else:
-            print("\nAutomated checks passed. Review manual evidence, dependencies and approvals.", file=summary)
+            print(
+                "\nAutomated checks passed. Review manual evidence, dependencies and approvals.",
+                file=summary,
+            )
     if failed:
         sys.exit("Required checks did not finish successfully — " + ", ".join(failed))
 

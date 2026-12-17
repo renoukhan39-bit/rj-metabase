@@ -1,14 +1,7 @@
 name: Dashboard packs
 
 on:
-  pull_request:
-    paths:
-      - ".github/workflows/ci-dashboard-packs.yml"
-      - "resources/automagic_dashboards/**"
-      - "src/metabase/xrays/automagic_dashboards/**"
-      - "test/metabase/xrays/api/automagic_dashboards_test.clj"
-      - "frontend/src/metabase/dashboard/containers/AutomaticDashboardApp/**"
-      - "frontend/src/metabase-types/api/dashboard.ts"
+  # PR coverage runs in ci-rj-quality.yml against the combined application.
   workflow_dispatch:
 
 permissions:
@@ -19,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           lfs: true
           persist-credentials: false

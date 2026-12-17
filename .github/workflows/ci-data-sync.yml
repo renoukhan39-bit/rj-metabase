@@ -1,17 +1,8 @@
 name: Data sync
 on:
-  pull_request:
-    paths:
-      - services/data-sync/**
-      - docker-compose.data-sync.yml
-      - docker-compose.local.yml
-      - Dockerfile.local
-      - .github/workflows/ci-data-sync.yml
-      - src/metabase/upload/**
-      - src/metabase/warehouse_schema_rest/api/table.clj
-      - src/metabase/driver.clj
-      - src/metabase/driver/postgres.clj
+  # PR coverage runs in ci-rj-quality.yml against the combined application.
   workflow_dispatch:
+
 permissions:
   contents: read
 jobs:
@@ -19,7 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
           lfs: true
@@ -33,10 +24,11 @@ jobs:
         run: |
           SYNC_ENV=/dev/null docker compose -p sync-test -f docker-compose.local.yml -f docker-compose.data-sync.yml build data-sync
           docker compose -p sync-test -f docker-compose.local.yml up -d --build
-          export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+          export POSTGRES_PASSWORD
+          POSTGRES_PASSWORD="$(openssl rand -hex 24)"
           echo "::add-mask::$POSTGRES_PASSWORD"
           docker run -d --name warehouse --network sync-test_default -e POSTGRES_PASSWORD -e POSTGRES_DB=customer postgres:16-alpine
-          for attempt in {1..45}; do
+          for _ in {1..45}; do
             if docker exec warehouse pg_isready -h 127.0.0.1 -U postgres; then break; fi
             sleep 2
           done

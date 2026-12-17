@@ -16,21 +16,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  gate:
-    # Keep this name stable for the required status check. Never filter the job by path.
-    name: ${{ github.event_name == 'workflow_dispatch' && 'RJ gate rehearsal' || 'RJ quality gate' }}
+  preflight:
+    name: Policy, evidence and security
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 15
+    outputs:
+      suites: ${{ steps.plan.outputs.suites }}
+      adapters: ${{ steps.plan.outputs.adapters }}
+      checks: ${{ steps.summary.outputs.checks }}
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || 'HEAD^' }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
           lfs: true
           fetch-depth: ${{ github.event_name == 'merge_group' && '0' || '2' }}
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.12"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
       - name: Test the gate and verify the standalone configuration
@@ -39,7 +44,8 @@ jobs:
           bash -n bin/verify-standalone
           bash -n .github/scripts/rj_quality/integration.sh
           docker compose -f docker-compose.local.yml config --quiet
-          python3 -B .github/scripts/rj_quality/checks.py python .github/scripts/rj_quality
+          python3 -m pip install coverage==7.10.7 ruff==0.14.5
+          bash .github/scripts/rj_quality/coverage.sh .github/scripts/rj_quality
       - name: Check issue link, test evidence, dependencies and required suites
         id: plan
         run: python3 -B .github/scripts/rj_quality/plan.py --ci
@@ -58,68 +64,152 @@ jobs:
               (.number | tostring) == $id and (has("pull_request") | not)
               and ($closes == "0" or .state == "open")' ||
             { echo "Link a real issue in this repository. Only close an open issue." >&2; exit 1; }
+      - name: Verify formatting, static analysis, secrets, links and dependency advisories
+        id: standards
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tools=$(mktemp -d)
+          bash .github/scripts/rj_quality/install-tools.sh "$tools"
+          PATH="$tools:$PATH" bash .github/scripts/rj_quality/standards.sh "$BASE_SHA"
+      - name: Save the preflight outcomes for the final report
+        id: summary
+        env:
+          RESULTS: ${{ toJSON(steps) }}
+        run: |
+          jq -er '"checks=" + ({policy,plan,issue,standards}|tojson)' <<< "$RESULTS" >> "$GITHUB_OUTPUT"
+
+  linux:
+    name: Production build and installed features
+    needs: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || 'HEAD^' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          lfs: true
+          fetch-depth: ${{ github.event_name == 'merge_group' && '0' || '2' }}
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+      - name: Install the coverage runner
+        if: needs.preflight.outputs.suites != ''
+        run: python3 -m pip install coverage==7.10.7
       - name: Check invitation links and guard against destructive alert rollback
         id: regressions
-        if: contains(steps.plan.outputs.suites, 'branding') || contains(steps.plan.outputs.suites, 'alerts')
+        if: contains(needs.preflight.outputs.suites, 'branding') || contains(needs.preflight.outputs.suites, 'alerts')
         env:
-          SUITES: ${{ steps.plan.outputs.suites }}
+          SUITES: ${{ needs.preflight.outputs.suites }}
         run: |
           if [[ " $SUITES " == *" alerts "* ]]; then python3 -m pip install PyYAML==6.0.3; fi
           python3 -B .github/scripts/rj_quality/regressions.py "$SUITES"
       - name: Check workspace credentials and recovery
         id: workspaces
-        if: contains(steps.plan.outputs.suites, 'workspaces')
-        run: python3 -B .github/scripts/rj_quality/checks.py python deploy/workspaces
+        if: contains(needs.preflight.outputs.suites, 'workspaces')
+        run: bash .github/scripts/rj_quality/coverage.sh deploy/workspaces
       - name: Check pricing, webhooks, quota accounting and workspace configuration
         id: billing
-        if: contains(steps.plan.outputs.suites, 'billing')
+        if: contains(needs.preflight.outputs.suites, 'billing')
         run: |
           python3 -B .github/scripts/rj_quality/checks.py node services/rj-billing/server.test.js
-          python3 -B .github/scripts/rj_quality/checks.py python services/rj-billing
+          bash .github/scripts/rj_quality/coverage.sh services/rj-billing
       - name: Combine the real workspace and billing renderers
         id: overlay
-        if: contains(steps.plan.outputs.suites, 'workspaces') && contains(steps.plan.outputs.suites, 'billing')
+        if: contains(needs.preflight.outputs.suites, 'workspaces') && contains(needs.preflight.outputs.suites, 'billing')
         run: python3 -B .github/scripts/rj_quality/checks.py overlay
       - name: Check service permissions, credits and browser feedback
         id: ask
-        if: contains(steps.plan.outputs.suites, 'ask')
+        if: contains(needs.preflight.outputs.suites, 'ask')
         run: |
+          docker build -t rj-ask:test services/ask-ai
           npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts playwright@1.66.0
           NODE_PATH="$RUNNER_TEMP/browser/node_modules" RJ_BROWSER_TEST=1 RJ_BILLING_TEST=1 \
             python3 -B .github/scripts/rj_quality/checks.py node services/ask-ai/test.mjs
       - name: Check briefing schedules, transport failures, retries and restart
         id: briefings
-        if: contains(steps.plan.outputs.suites, 'briefings')
+        if: contains(needs.preflight.outputs.suites, 'briefings')
         run: |
-          python3 -B .github/scripts/rj_quality/checks.py python services/briefings
+          bash .github/scripts/rj_quality/coverage.sh services/briefings
           BRIEFINGS_ENV=/dev/null BRIEFINGS_FILE="$PWD/services/briefings/jobs.example.json" \
             docker compose -f docker-compose.local.yml -f docker-compose.briefings.yml config --quiet
           docker build -t rj-briefings:test services/briefings
       - name: Check portal tickets, filters and packaging
         id: portals
-        if: contains(steps.plan.outputs.suites, 'portals')
+        if: contains(needs.preflight.outputs.suites, 'portals')
         run: |
           python3 -B .github/scripts/rj_quality/checks.py node deploy/client-portals/test/*.test.mjs
           npm --prefix deploy/client-portals run build
       - name: Install the browser driver
-        if: contains(steps.plan.outputs.suites, 'sync') || contains(steps.plan.outputs.suites, 'portals')
+        if: contains(needs.preflight.outputs.suites, 'sync') || contains(needs.preflight.outputs.suites, 'portals')
         run: python3 -m pip install playwright==1.55.0
       - name: Check sync, installed connectors, malformed responses and browser flows
         id: sync
-        if: contains(steps.plan.outputs.suites, 'sync')
+        if: contains(needs.preflight.outputs.suites, 'sync')
         run: |
           python3 -m pip install -r services/data-sync/requirements.txt xlwt==1.3.0
           node --check services/data-sync/app.js
-          python3 -B .github/scripts/rj_quality/checks.py python services/data-sync
+          bash .github/scripts/rj_quality/coverage.sh services/data-sync
           python3 -B services/data-sync/browser.py
       - name: Build from source and run the selected integration suites
         id: integration
-        if: steps.plan.outputs.suites != ''
+        if: needs.preflight.outputs.suites != ''
         env:
-          SUITES: ${{ steps.plan.outputs.suites }}
+          SUITES: ${{ needs.preflight.outputs.suites }}
         run: bash .github/scripts/rj_quality/integration.sh "$SUITES"
       - name: Report each required outcome and fail on missing checks
         if: always()
         env:
+          PREFLIGHT_RESULTS: ${{ needs.preflight.outputs.checks }}
           STEP_RESULTS: ${{ toJSON(steps) }}
         run: python3 -B .github/scripts/rj_quality/report.py
+
+  portable:
+    name: Portal contracts on macOS and Node 24
+    needs: preflight
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            deploy/client-portals
+            .github/scripts/rj_quality
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "24"
+      - run: python3 -B .github/scripts/rj_quality/checks.py node deploy/client-portals/test/*.test.mjs
+
+  metrics:
+    needs: preflight
+    if: contains(needs.preflight.outputs.adapters, 'metrics')
+    uses: ./.github/workflows/ci-semantic-metrics.yml
+
+  federation:
+    needs: preflight
+    if: contains(needs.preflight.outputs.adapters, 'federation')
+    uses: ./.github/workflows/ci-federated-joins.yml
+
+  gate:
+    name: ${{ github.event_name == 'workflow_dispatch' && 'RJ gate rehearsal' || 'RJ quality gate' }}
+    needs: [preflight, linux, portable, metrics, federation]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Require every expected job, including selected adapter checks
+        env:
+          JOBS: ${{ toJSON(needs) }}
+        run: |
+          jq -e '
+            (.preflight.outputs.adapters // "" | split(" ")) as $plan
+            | .preflight.result == "success" and .linux.result == "success" and .portable.result == "success"
+            and all(["metrics","federation"][] as $name | .[$name].result ==
+                 (if ($plan | index($name)) != null then "success" else "skipped" end); .)
+          ' <<< "$JOBS"

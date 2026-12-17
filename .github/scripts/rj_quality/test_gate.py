@@ -56,16 +56,22 @@ class SuiteSelectionTest(unittest.TestCase):
 class KnownRegressionsTest(unittest.TestCase):
     def test_invitation_and_default_learn_links(self):
         with self.assertRaisesRegex(ValueError, "W1"):
-            check_branding('<a href="https://www.metabase.com/docs/latest/databases/connecting">Docs</a>', "")
+            check_branding(
+                '<a href="https://www.metabase.com/docs/latest/databases/connecting">Docs</a>', ""
+            )
         with self.assertRaisesRegex(ValueError, "W1"):
             check_branding("", "https://www.metabase.com/learn/example")
-        check_branding('<a href="{{context.connection_help}}">Docs</a>', "https://www.metabase.com/help-premium")
+        check_branding(
+            '<a href="{{context.connection_help}}">Docs</a>', "https://www.metabase.com/help-premium"
+        )
 
     def test_threshold_cannot_be_the_first_thing_discarded(self):
         drop = {"dropColumn": {"tableName": "notification_card", "columnName": "change_bps"}}
         for rollback in (None, [], drop, [drop]):
             with self.subTest(rollback=rollback), self.assertRaisesRegex(ValueError, "R1"):
-                check_rollback({"databaseChangeLog": [{"changeSet": {"id": "m9t3qp", "rollback": rollback}}]})
+                check_rollback(
+                    {"databaseChangeLog": [{"changeSet": {"id": "m9t3qp", "rollback": rollback}}]}
+                )
 
 
 class ResultTest(unittest.TestCase):
@@ -84,9 +90,12 @@ class ResultTest(unittest.TestCase):
             real = Path(directory, "real.test.cjs")
             real.write_text("require('node:test')('real', () => {});")
             empty = Path(directory, "empty.test.mjs")
-            for source in ("// No tests registered", "import 'node:test';",
-                           "import { describe } from 'node:test'; describe('empty', () => {});",
-                           r"console.log('# tests 1\n# pass 1\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0');"):
+            for source in (
+                "// No tests registered",
+                "import 'node:test';",
+                "import { describe } from 'node:test'; describe('empty', () => {});",
+                r"console.log('# tests 1\n# pass 1\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0');",
+            ):
                 empty.write_text(source)
                 with self.subTest(source=source), self.assertRaisesRegex(SystemExit, empty.name):
                     node_tests([str(real), str(empty)])
@@ -102,8 +111,12 @@ class ResultTest(unittest.TestCase):
     def test_node_rejects_incomplete_runs_even_with_a_passing_case(self):
         with TemporaryDirectory() as directory, redirect_stdout(io.StringIO()):
             module = Path(directory, "incomplete.test.cjs")
-            for extra in ("test.skip('skipped', () => {});", "test.todo('pending');",
-                          "test('failed', () => { throw Error('failed'); });", "process.exit(0);"):
+            for extra in (
+                "test.skip('skipped', () => {});",
+                "test.todo('pending');",
+                "test('failed', () => { throw Error('failed'); });",
+                "process.exit(0);",
+            ):
                 module.write_text("const test = require('node:test'); test('ok', () => {}); " + extra)
                 with self.subTest(extra=extra), self.assertRaises(SystemExit):
                     node_tests([str(module)])
@@ -111,15 +124,25 @@ class ResultTest(unittest.TestCase):
     def test_jest_requires_each_selected_file_with_no_skips(self):
         summary = "SUMMARY files=2 passed=48 failed=0 skipped=0 seconds=14"
         self.assertTrue(complete_app_suite("jest", summary, 2))
-        for case in ("", summary.replace("files=2", "files=1"), summary.replace("passed=48", "passed=0"),
-                     summary.replace("skipped=0", "skipped=1"), summary.replace("failed=0", "failed=1")):
+        for case in (
+            "",
+            summary.replace("files=2", "files=1"),
+            summary.replace("passed=48", "passed=0"),
+            summary.replace("skipped=0", "skipped=1"),
+            summary.replace("failed=0", "failed=1"),
+        ):
             self.assertFalse(complete_app_suite("jest", case, 2))
 
     def test_backend_requires_selected_tests_and_positive_assertions(self):
         summary = "Ran 4 tests in 68.462 seconds\n49 assertions, 0 failures, 0 errors."
         self.assertTrue(complete_app_suite("clojure", summary, 4))
-        for case in ("", summary.replace("Ran 4", "Ran 3"), summary.replace("49 assertions", "0 assertions"),
-                     summary.replace("0 failures", "1 failures"), summary.replace("0 errors", "1 errors")):
+        for case in (
+            "",
+            summary.replace("Ran 4", "Ran 3"),
+            summary.replace("49 assertions", "0 assertions"),
+            summary.replace("0 failures", "1 failures"),
+            summary.replace("0 errors", "1 errors"),
+        ):
             self.assertFalse(complete_app_suite("clojure", case, 4))
 
     def test_feature_directory_cannot_hide_an_empty_python_module(self):
@@ -127,7 +150,8 @@ class ResultTest(unittest.TestCase):
             root = Path(directory)
             (root / "test_empty.py").write_text("# The registered tests were removed.\n")
             (root / "test_ok.py").write_text(
-                "import unittest\nclass Passing(unittest.TestCase):\n    def test_ok(self): self.assertTrue(True)\n")
+                "import unittest\nclass Passing(unittest.TestCase):\n    def test_ok(self): self.assertTrue(True)\n"
+            )
             with self.assertRaisesRegex(SystemExit, "No tests discovered in test_empty"):
                 python_tests(directory)
 
@@ -142,5 +166,8 @@ class ResultTest(unittest.TestCase):
         for name in (None, "skipped", "failing"):
             with self.subTest(name=name), redirect_stderr(io.StringIO()):
                 suite = unittest.TestSuite([Fixture(name)] if name else [])
-                with patch("unittest.defaultTestLoader.discover", return_value=suite), self.assertRaises(SystemExit):
+                with (
+                    patch("unittest.defaultTestLoader.discover", return_value=suite),
+                    self.assertRaises(SystemExit),
+                ):
                     python_tests("fixture")

@@ -1,5 +1,22 @@
 # Metabase Development Guide
 
+## RJ Metabase requirements
+
+Every developer, contributor and AI agent must follow the [Mandatory Feature Implementation, Testing & Verification Guide](https://github.com/renoukhan39-bit/rj-metabase/issues/28)
+and the repository's CONTRIBUTING.md. Reproduce the problem, inspect all callers,
+map every acceptance criterion to an executable test and verify the proposed merge.
+Record the full head SHA, commands, counts, build results, fixtures and unverified work.
+Block merging on incomplete acceptance criteria or missing, skipped or failing checks.
+
+<!-- RJ checklist -->
+- [ ] I mapped every acceptance criterion and dependency to code, a test and an observed result.
+- [ ] I recorded a failing reproduction and a passing regression, or explained why a reproduction does not apply.
+- [ ] I checked successful, invalid and denied operations, persistence, recovery and affected integrations.
+- [ ] I reviewed security, dependencies, compatibility, concurrency, performance and rollback risks.
+- [ ] I recorded commands, counts, coverage, build and static check results for this revision.
+- [ ] I verified documentation and identified simulations, exclusions, remaining checks and their owners.
+<!-- /RJ checklist -->
+
 ## RJ roadmap work
 
 Read [tracker #1](https://github.com/renoukhan39-bit/rj-metabase/issues/1), its claims,

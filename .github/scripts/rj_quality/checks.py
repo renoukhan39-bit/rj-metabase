@@ -44,7 +44,9 @@ def complete_app_suite(kind, output, minimum):
     # Read the summaries from jest-agent-reporter and bin/test-agent. A missing
     # or changed reporter needs review before its results count as coverage.
     if kind == "jest":
-        summaries = re.findall(r"^SUMMARY files=(\d+) passed=(\d+) failed=(\d+) skipped=(\d+)\b", output, re.M)
+        summaries = re.findall(
+            r"^SUMMARY files=(\d+) passed=(\d+) failed=(\d+) skipped=(\d+)\b", output, re.M
+        )
         if len(summaries) != 1:
             return False
         files, passed, failed, skipped = map(int, summaries[0])
@@ -57,6 +59,23 @@ def complete_app_suite(kind, output, minimum):
     return int(totals[0]) >= minimum and passed > 0 and failed == errors == 0
 
 
+# TAP coverage excludes test files. Require an actual service module in the report.
+NODE_FLOORS = {
+    "services/rj-billing/server.test.js": ("server.js", 95, 85),
+    "services/ask-ai/test.mjs": ("server.mjs", 83, 65),
+    "deploy/client-portals/test/portal.test.mjs": ("server.mjs", 87, 92),
+}
+
+
+def check_coverage(output, module, lines, branches):
+    totals = re.findall(r"^# all files\s*\|\s*([0-9.]+)\s*\|\s*([0-9.]+)\s*\|", output, re.M)
+    if len(totals) != 1 or not re.search(rf"^#\s+{re.escape(module)}\s*\|", output, re.M):
+        raise SystemExit(f"Missing or ambiguous coverage for {module}")
+    measured_lines, measured_branches = map(float, totals[0])
+    if measured_lines < lines or measured_branches < branches:
+        raise SystemExit(f"Coverage below {lines}% lines or {branches}% branches for {module}")
+
+
 def node_tests(paths):
     # Node's --test discovery counts a file with no registered cases as one pass.
     # Run each module directly so only node:test creates a report. Keep ordinary
@@ -64,13 +83,38 @@ def node_tests(paths):
     for path in paths:
         with TemporaryDirectory() as directory:
             report = Path(directory, "results.tap")
-            run = subprocess.run(["node", "--test-reporter=tap", f"--test-reporter-destination={report}",
-                                  "--", path], stdout=subprocess.PIPE, text=True)
+            floor = NODE_FLOORS.get(str(Path(path)))
+            flags = (
+                [
+                    "--experimental-test-coverage",
+                    "--test-coverage-exclude=**/test/**",
+                    "--test-coverage-exclude=**/*.test.js",
+                    "--test-coverage-exclude=**/test.mjs",
+                ]
+                if floor
+                else []
+            )
+            run = subprocess.run(
+                [
+                    "node",
+                    *flags,
+                    "--test-reporter=tap",
+                    f"--test-reporter-destination={report}",
+                    "--",
+                    path,
+                ],
+                stdout=subprocess.PIPE,
+                text=True,
+            )
             output = report.read_text() if report.is_file() else ""
             print(run.stdout, end="")
             print(output, end="")
             if run.returncode or not complete_tap(output):
-                raise SystemExit(f"{path} must register passing Node tests with no failures, skips or pending cases")
+                raise SystemExit(
+                    f"{path} must register passing Node tests with no failures, skips or pending cases"
+                )
+            if floor:
+                check_coverage(output, *floor)
 
 
 def overlay():
@@ -109,7 +153,10 @@ def overlay():
                         assert services[name]["networks"] == ["web-" + tenant]
                         assert "ports" not in services[name]
             for field in ("MB_DB_PASS", "MB_ENCRYPTION_SECRET_KEY", "RJ_BILLING_KEY"):
-                assert services["app-acme"]["environment"][field] != services["app-northwind"]["environment"][field]
+                assert (
+                    services["app-acme"]["environment"][field]
+                    != services["app-northwind"]["environment"][field]
+                )
     print("Verified separate routes, secrets and networks across four workspace states")
 
 
@@ -130,6 +177,8 @@ if __name__ == "__main__":
         output = sys.stdin.read()
         print(output, end="")
         if not complete_app_suite(args.kind, output, int(args.paths[0])):
-            sys.exit(f"Incomplete or failing {args.kind} test summary. Verify the test selection and reporter.")
+            sys.exit(
+                f"Incomplete or failing {args.kind} test summary. Verify the test selection and reporter."
+            )
     else:
         parser.error("Supply a Python suite directory or explicit Node test files")

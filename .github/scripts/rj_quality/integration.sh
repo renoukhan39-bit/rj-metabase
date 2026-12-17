@@ -36,7 +36,7 @@ start_warehouse() {
   echo "::add-mask::$POSTGRES_PASSWORD"
   warehouse=$(docker run -d --rm --name warehouse --network "$1_default" \
     -e POSTGRES_PASSWORD -e POSTGRES_DB=customer postgres:16-alpine)
-  for attempt in {1..45}; do
+  for _ in {1..45}; do
     if docker exec "$warehouse" pg_isready -h 127.0.0.1 -U postgres; then return 0; fi
     sleep 2
   done
@@ -53,9 +53,8 @@ finish_stack() {
 }
 
 echo "::group::Production image and role checks"
-if includes branding || includes packs || includes alerts || includes sync; then
-  docker build --target build -f Dockerfile.local -t rj-quality:build .
-fi
+docker build --target build -f Dockerfile.local -t rj-quality:build .
+bash "$here/application-lint.sh" "${BASE_SHA:?Missing base commit}"
 docker build -f Dockerfile.local -t rj-metabase:local .
 start_stack quality-core
 python3 -B "$here/smoke.py"
@@ -152,6 +151,7 @@ if includes portals; then
   export RJ_PORTAL_ORIGIN=http://127.0.0.1:8090 RJ_METABASE_ORIGIN=http://127.0.0.1:8080
   MB_EMBEDDING_SECRET_KEY=$(openssl rand -hex 32)
   echo "::add-mask::$MB_EMBEDDING_SECRET_KEY"
+  docker compose -f docker-compose.local.yml -f docker-compose.portals.yml config --quiet
   docker compose -f docker-compose.local.yml -f docker-compose.portals.yml build client-portals
   start_stack rj-metabase -f docker-compose.portals.yml
   python3 -B deploy/client-portals/test/live_metabase.py

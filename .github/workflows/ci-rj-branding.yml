@@ -1,23 +1,7 @@
 name: RJ client branding
 
 on:
-  pull_request:
-    paths:
-      - "frontend/src/metabase/admin/settings/components/SettingsPages/*rand*"
-      - "frontend/src/metabase/common/components/LogoIcon/**"
-      - "frontend/src/metabase/selectors/settings.ts"
-      - "frontend/src/metabase/AppThemeProvider.tsx"
-      - "resources/frontend_client/app/assets/img/logo.svg"
-      - "src/metabase/appearance/**"
-      - "src/metabase/channel/email/logo.clj"
-      - "src/metabase/channel/email/*.hbs"
-      - "test/metabase/channel/template/handlebars_test.clj"
-      - "frontend/src/metabase/selectors/selectors.unit.spec.ts"
-      - "frontend/src/metabase/home/components/Onboarding/tests/common.unit.spec.tsx"
-      - "frontend/src/metabase/dashboard/components/ParameterLinkedFilters/ParameterLinkedFilters.unit.spec.tsx"
-      - "docker-compose.domain.yml"
-      - "bin/verify-rj-branding"
-      - ".github/workflows/ci-rj-branding.yml"
+  # PR coverage runs in ci-rj-quality.yml against the combined application.
   workflow_dispatch:
 
 permissions:
@@ -28,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           lfs: true
           persist-credentials: false

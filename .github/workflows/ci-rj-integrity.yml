@@ -1,0 +1,58 @@
+name: RJ trusted policy review
+
+# This workflow must only run code from the protected base. No PR checkout,
+# PR scripts, artifacts, caches, secrets or interpolated contributor text.
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: read
+  statuses: write
+
+concurrency:
+  group: rj-policy-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  trusted:
+    name: Inspect PR metadata from the protected base
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      PR_HEAD: ${{ github.event.pull_request.head.sha }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+    steps:
+      - name: Mark this revision pending
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$PR_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          gh api --silent "repos/$GITHUB_REPOSITORY/statuses/$PR_HEAD" \
+            -f state=pending -f context="RJ policy integrity" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts/rj_quality
+      - name: Verify the file inventory, test changes and current reviews
+        id: inspect
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B .github/scripts/rj_quality/integrity.py
+      - name: Publish the decision against the PR head
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ steps.inspect.outcome }}
+        run: |
+          [[ "$PR_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          state=failure
+          if [[ "$RESULT" == success ]]; then state=success; fi
+          gh api --silent "repos/$GITHUB_REPOSITORY/statuses/$PR_HEAD" \
+            -f state="$state" -f context="RJ policy integrity" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

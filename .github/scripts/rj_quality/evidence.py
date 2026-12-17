@@ -2,10 +2,12 @@
 
 import re
 
+from guide import checked
+
 LOCAL = r"(?:#|renoukhan39-bit/rj-metabase#|https://github\.com/renoukhan39-bit/rj-metabase/issues/)"
 CLOSE = r"(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)"
 LINK = re.compile(rf"(?im)^(?:[-*] +)?({CLOSE}|refs?)[ \t]+{LOCAL}([1-9][0-9]{{0,8}})[ \t]*[.]?[ \t]*$")
-TESTED = re.compile(r"- Tested `([0-9a-f]{7,40})` on (\S.*)")
+TESTED = re.compile(r"- Tested `([0-9a-f]{40})` on (\S.*)")
 PASS = re.compile(r"- PASS `([^`\s<>][^`<>\r\n]*)` (?:—|-) [1-9][0-9]* passed, 0 failed, 0 skipped")
 
 
@@ -35,7 +37,7 @@ def section(text, heading):
 def evidence(body, head):
     text = "\n".join(visible_text(body))
     prose = re.sub(r"`[^`\n]*`", "", text)
-    if tracker := re.search(rf"(?i)\b{CLOSE}:?\s+{LOCAL}(1|24|25)\b", prose):
+    if tracker := re.search(rf"(?i)\b{CLOSE}:?\s+{LOCAL}(1|24|25|28)\b", prose):
         raise ValueError(f"Keep the master tracker open. Use Refs #{tracker[1]}.")
     links = LINK.findall(prose)
     if len(links) != 1:
@@ -50,11 +52,24 @@ def evidence(body, head):
             raise ValueError("Map each requirement to code, a test and the observed result.")
     results = section(text, "Test evidence")
     tested = results and TESTED.fullmatch(results[0])
-    if not tested or not head.startswith(tested[1]) or tested[2].startswith("<"):
-        raise ValueError("Start Test evidence with '- Tested `HEAD_SHA` on environment' for the current PR head.")
+    if not tested or tested[1] != head or tested[2].startswith("<"):
+        raise ValueError(
+            "Start Test evidence with '- Tested `HEAD_SHA` on environment' for the current PR head."
+        )
     if len(results) < 2 or any(not PASS.fullmatch(line) for line in results[1:]):
-        raise ValueError("Report real test counts, e.g. '- PASS `command` — 4 passed, 0 failed, 0 skipped'. "
-                         "Fix failures and run missing tests before requesting a merge.")
+        raise ValueError(
+            "Report real test counts, e.g. '- PASS `command` — 4 passed, 0 failed, 0 skipped'. "
+            "Fix failures and run missing tests before requesting a merge."
+        )
+    if [line.replace("[X]", "[x]", 1) for line in section(text, "Mandatory checklist")] != checked():
+        raise ValueError("Complete the mandatory checklist from the PR template and supply the evidence.")
+    if len(set(results[1:])) != len(results[1:]) or any(
+        re.fullmatch(
+            r"(?:true|echo(?: .*?)?|command|todo|tbd|\.\.\.)", PASS.fullmatch(line)[1].strip(), re.I
+        )
+        for line in results[1:]
+    ):
+        raise ValueError("Report distinct, executable test commands.")
     handoff = section(text, "Handoff")
     for label in ("Next", "Remaining"):
         if not any(re.fullmatch(rf"- {label} [^\s<].+", line) for line in handoff):

@@ -55,10 +55,13 @@ if __name__ == "__main__":
     suites = sys.argv[1].split()
     try:
         if "branding" in suites:
-            check_branding(Path("src/metabase/channel/email/new_user_invite.hbs").read_text(),
-                           Path("frontend/src/metabase/selectors/settings.ts").read_text())
+            check_branding(
+                Path("src/metabase/channel/email/new_user_invite.hbs").read_text(),
+                Path("frontend/src/metabase/selectors/settings.ts").read_text(),
+            )
         if "alerts" in suites:
             import yaml
+
             path = next(p for p in REQUIRED["alerts"] if p.endswith(".yaml"))
             check_rollback(yaml.safe_load(Path(path).read_text()))
     except ValueError as error:

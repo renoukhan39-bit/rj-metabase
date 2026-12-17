@@ -46,12 +46,19 @@ Closes #<issue_number>
 
 _Upload a demo video or before/after screenshots if sensible or remove the section_
 
-### Checklist
+### Mandatory checklist
 
-- [ ] Ran the relevant [tracker regression checks](https://github.com/renoukhan39-bit/rj-metabase/issues/1) and verified the production build.
-- [ ] Verified allowed and denied actions, invalid input, failures, persisted data and recovery where applicable.
-- [ ] Checked cross-PR behavior, API compatibility, migrations and rollback, or explained exclusions.
-- [ ] Listed all unverified work and the person or role responsible for the next check.
+<!-- Follow the [Mandatory Feature Implementation, Testing & Verification Guide](https://github.com/renoukhan39-bit/rj-metabase/issues/28). Tick each line only after recording evidence. -->
 
-- [ ] Tests have been added/updated to cover changes in this PR
-- [ ] If adding new Loki tests: they pass [stress testing](https://github.com/metabase/metabase/actions/workflows/loki-stress-test-flake-fix.yml)
+<!-- RJ checklist -->
+- [ ] I mapped every acceptance criterion and dependency to code, a test and an observed result.
+- [ ] I recorded a failing reproduction and a passing regression, or explained why a reproduction does not apply.
+- [ ] I checked successful, invalid and denied operations, persistence, recovery and affected integrations.
+- [ ] I reviewed security, dependencies, compatibility, concurrency, performance and rollback risks.
+- [ ] I recorded commands, counts, coverage, build and static check results for this revision.
+- [ ] I verified documentation and identified simulations, exclusions, remaining checks and their owners.
+<!-- /RJ checklist -->
+
+### Additional checks
+
+- [ ] If adding Loki tests, link the [stress test](https://github.com/metabase/metabase/actions/workflows/loki-stress-test-flake-fix.yml) result.
