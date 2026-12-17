@@ -1,0 +1,48 @@
+title: Order operations for [[this]]
+description: Monitor transaction volume, units per transaction, and the busiest days of the week.
+applies_to: TransactionTable
+dashboard_pack: true
+dimensions:
+  - OrderedAt: CreationTimestamp
+  - OrderedAt: CreationDate
+  - OrderedAt:
+      field_type: HasDate
+      named: "^(ordered_at|order_date|transaction_date|created_at)$"
+      score: 80
+  - Units: Quantity
+  - Units:
+      field_type: Number
+      named: "^(quantity|qty|units)$"
+      score: 80
+metrics:
+  - Transactions: [count]
+  - TotalUnits: [sum, [dimension, Units]]
+  - AverageUnits: [avg, [dimension, Units]]
+dashboard_filters:
+  - OrderedAt
+cards:
+  - Volume:
+      title: Total transactions
+      visualization: scalar
+      metrics: Transactions
+  - UnitsSold:
+      title: Units sold
+      visualization: scalar
+      metrics: TotalUnits
+  - BasketSize:
+      title: Average units per transaction
+      visualization: scalar
+      metrics: AverageUnits
+  - WeeklyVolume:
+      title: Transactions per week
+      visualization: line
+      dimensions:
+        - OrderedAt: {aggregation: week}
+      metrics: Transactions
+      width: 18
+  - WeekdayVolume:
+      title: Transactions by day of week
+      visualization: bar
+      dimensions:
+        - OrderedAt: {aggregation: day-of-week}
+      metrics: Transactions

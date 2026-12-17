@@ -374,9 +374,9 @@
    [:description [:maybe ::string-or-18n-string]]])
 
 (mr/def ::related
-  "The `:related` links of a populated dashboard: up to 4 buckets (which ones depend on the entity's model), each a
-  list of links round-robined from candidates like segments, tables, or drilldown fields."
+  "Links to compatible dashboard packs and related X-rays for the current entity."
   [:map {:closed true}
+   [:dashboard-packs {:optional true} [:sequential ::related-entry]]
    [:zoom-in  {:optional true} [:sequential ::related-entry]]
    [:zoom-out {:optional true} [:sequential ::related-entry]]
    [:related  {:optional true} [:sequential ::related-entry]]

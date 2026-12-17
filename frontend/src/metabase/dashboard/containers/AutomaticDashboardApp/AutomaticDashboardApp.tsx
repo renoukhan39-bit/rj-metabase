@@ -54,10 +54,9 @@ const AutomaticDashboardAppInner = () => {
     if (dashboard) {
       // remove the transient id before trying to save
       const { id: _id, ...dashboardWithoutId } = dashboard;
-      const { data: newDashboard } = await saveDashboard(dashboardWithoutId);
-
-      if (!newDashboard) {
-        return;
+      const newDashboard = await saveDashboard(dashboardWithoutId).unwrap();
+      if (!newDashboard?.id) {
+        throw new Error("Missing saved dashboard ID");
       }
 
       const newDashboardUrl = Urls.dashboard(newDashboard);
@@ -80,6 +79,7 @@ const AutomaticDashboardAppInner = () => {
         }),
       );
       setSavedDashboardUrl(newDashboardUrl);
+      trackXRaySaved();
     }
   };
 
@@ -142,15 +142,8 @@ const AutomaticDashboardAppInner = () => {
                         className={cx(CS.mlAuto, CS.textNoWrap)}
                         variant="filled"
                         color="positive"
-                        // The dashboard isn't always loaded when the header first
-                        // renders. Without this guard, "Save this" is clickable while
-                        // `dashboard` is undefined, which fires a false `x-ray_saved`
-                        // event and no-ops `save()` (no save request is sent).
                         disabled={!dashboard}
-                        actionFn={() => {
-                          trackXRaySaved();
-                          return save();
-                        }}
+                        actionFn={save}
                       >
                         {t`Save this`}
                       </ActionButton>

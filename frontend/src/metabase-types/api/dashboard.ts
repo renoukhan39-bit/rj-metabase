@@ -106,6 +106,7 @@ export interface Dashboard {
 }
 
 export type RelatedDashboardXRays = {
+  "dashboard-packs"?: RelatedDashboardXRayItem[];
   related?: RelatedDashboardXRayItem[];
   "zoom-in"?: RelatedDashboardXRayItem[];
   "zoom-out"?: RelatedDashboardXRayItem[];
