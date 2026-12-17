@@ -67,6 +67,26 @@ Put release-only checks and inapplicable cases in the handoff with reasons.
 The independent reviewer verifies that all mandatory behavior is actually covered.
 PR text is never executed.
 
+## Verify the tested revision
+
+Use the tested local commit from `git rev-parse HEAD` in the completed description.
+For a new PR, include it when opening the PR. When updating an existing branch,
+prepare and validate the new evidence locally. You can save it immediately before
+pushing that commit. The old head will fail the comparison while they differ.
+After the push, compare the published PR head and base with your local values.
+Check both required results and the combined GitHub status before merging.
+
+A push and an edit can trigger two runs. GitHub may cancel an older run and
+retain its failed decision alongside the later result on the same SHA. Inspect
+the runs, including their trigger, attempt and tested revision. Hold a conflicting
+result for investigation. Never delete a run, ignore an error or substitute a
+manual rehearsal for a required result.
+
+If a hosted runner never picked up a job, check the job annotations and confirm
+that no test steps executed. Retry that job and its dependent decision on the
+same revision. For a test failure, first reproduce the failure, fix its cause and
+run the affected suites. A retry alone does not resolve an intermittent defect.
+
 ## What runs in Actions
 
 Every pull request, including drafts and description edits, and every merge group
@@ -137,7 +157,12 @@ fixed selection, put a regression into a test that the suite actually executes.
 Use an explicit runner for other conventions. The application smoke test checks
 the live OpenAPI contract for session creation, current user, dashboards, saved
 question queries and notifications. Local contract tests exercise the stored
-specification, including incompatible parameters and missing operations. This is
+specification, including incompatible parameters and missing operations.
+A field may be inline in the stored spec and reference a local component in the
+live server response. Follow the reference and verify the resolved type. Reject
+missing, cyclic and external references. Exercise required fields over HTTP as
+well. The production test sends invalid dashboards, then creates, edits and
+reads back a valid one through a fresh session. This is
 a targeted check of critical consumers. Review other schema changes separately.
 
 ## Enforcement and limits
