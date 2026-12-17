@@ -1,0 +1,48 @@
+title: Retail sales for [[this]]
+description: Track sales, average transaction value, and revenue by product category.
+applies_to: TransactionTable
+dashboard_pack: true
+dimensions:
+  - Amount: Income
+  - Amount:
+      field_type: Number
+      named: "^(total|order_total|revenue|sales_amount)$"
+      score: 80
+  - SoldAt: CreationTimestamp
+  - SoldAt: CreationDate
+  - SoldAt:
+      field_type: HasDate
+      named: "^(order_date|sold_at|transaction_date|created_at)$"
+      score: 80
+  - Category:
+      field_type: ProductTable.Category
+      named: category
+metrics:
+  - Revenue: [sum, [dimension, Amount]]
+  - AverageSale: [avg, [dimension, Amount]]
+dashboard_filters:
+  - SoldAt
+  - Category
+cards:
+  - TotalSales:
+      title: Total sales
+      visualization: scalar
+      metrics: Revenue
+  - AverageSale:
+      title: Average transaction value
+      visualization: scalar
+      metrics: AverageSale
+  - MonthlySales:
+      title: Monthly sales
+      visualization: line
+      dimensions:
+        - SoldAt: {aggregation: month}
+      metrics: Revenue
+      width: 18
+  - CategorySales:
+      title: Sales by product category
+      visualization: row
+      dimensions: Category
+      metrics: Revenue
+      order_by:
+        - Revenue: descending

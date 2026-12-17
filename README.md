@@ -74,6 +74,14 @@ endpoint remains `static.metabase.com` when enabled. Optional upstream features
 can still contact Metabase services, including license checks, cloud and store
 links, SSO examples, embedded assets and documentation.
 
+## Smart Money Alerts
+
+On a saved question with one date column and one numeric measure, open the alert menu and choose a percentage spike or drop. Enter the minimum change, then choose the schedule and recipients. For example, a monthly revenue alert set to a 10% drop sends when the latest completed month falls from 1,000 to 900 or lower.
+
+Daily, weekly, monthly, quarterly, and yearly breakouts are supported. Each check compares the two most recently completed consecutive periods in the results timezone. Each period needs one value and the earlier value must be nonzero. For negative balances, the percentage uses the magnitude of the earlier balance.
+
+Before downgrading, back up the application database and record each percentage alert, threshold, schedule and recipient. Older releases cannot represent these alerts. The downgrade stops at migration m9t3qp while any percentage alerts or thresholds remain. Remove them in the current release before retrying. Recreate them from your records after upgrading.
+
 ## Key Features
 
 - [Set up in five minutes](https://www.metabase.com/docs/latest/getting-started/setting-up-metabase) (we're not kidding), or have us [host Metabase for you](https://www.metabase.com/cloud) so you don't even need to think about it.
@@ -91,6 +99,18 @@ links, SSO examples, embedded assets and documentation.
 - Dark mode, content translations, and way more stuff than we can list here.
 
 Take a [tour of Metabase](https://www.metabase.com/learn/metabase-basics/overview/tour-of-metabase).
+
+## Dashboard packs
+
+Open a connected table's X-ray and look for **Dashboard packs** in the sidebar.
+Select a pack to preview charts on that table, then choose **Save this** to keep
+the dashboard. **See it** opens the saved dashboard for editing or sharing.
+
+Transaction tables can offer retail sales and order operations, user tables
+can offer customer acquisition, and event tables can offer product engagement.
+The available charts depend on the table's fields. For example, the sales pack
+needs a revenue amount, and weekly active users needs an event date and a user
+foreign key.
 
 ## Supported databases
 

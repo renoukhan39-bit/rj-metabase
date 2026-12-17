@@ -8,4 +8,10 @@
       when this question goes below its goal
     {{/if}}
   {{/if}}
-{{/if}} 
+{{/if}}
+{{#if (equals send_condition "change_up")}}
+  when the value rises by the configured percentage
+{{/if}}
+{{#if (equals send_condition "change_down")}}
+  when the value drops by the configured percentage
+{{/if}}

@@ -2351,3 +2351,10 @@
     (t2/query {:update :dashboardcard_series
                :set    {:position position}
                :where  [:= :id id]})))
+
+(define-migration CheckPercentageAlertDowngrade
+  (when (t2/exists? :notification_card
+                    {:where [:or [:in :send_condition ["change_up" "change_down"]]
+                             [:not= :change_bps nil]]})
+    (throw (ex-info "Back up and remove percentage alerts before downgrading. No thresholds were dropped."
+                    {:changeset "m9t3qp"}))))

@@ -6015,3 +6015,28 @@
         (is (nil? (email stand-in)))
         (is (nil? (email api-key)))
         (is (= (t2/select-one-fn :email :core_user :id person) (email person)))))))
+
+(deftest percentage-alert-rollback-test
+  (impl/test-migrations ["m9t3qp" "m9t3qp"] [migrate!]
+    (let [boundary  (with-open [conn (.getConnection (mdb/data-source))]
+                      (liquibase/with-liquibase [liquibase conn]
+                        (:deployment-id (first (versions/recorded-deployments conn (.getDatabase liquibase))))))
+          rollback! (fn []
+                      (with-open [conn (.getConnection (mdb/data-source))]
+                        (liquibase/with-liquibase [liquibase conn]
+                          (rollback/rollback-to-deployment! conn liquibase boundary))))]
+      (t2/insert! :notification_card {:send_condition "has_result"})
+      (migrate!)
+      (t2/insert! :notification_card [{:send_condition "change_up"   :change_bps 1500}
+                                      {:send_condition "change_down" :change_bps 2000}])
+      (testing "downgrade refuses to discard saved thresholds or leave unrecognized conditions"
+        (is (thrown-with-msg? Exception #"m9t3qp|percentage alerts" (rollback!)))
+        (is (= {"change_up" 1500, "change_down" 2000, "has_result" nil}
+               (t2/select-fn->fn :send_condition :change_bps :notification_card))))
+      (testing "an old-style alert survives downgrade and re-upgrade"
+        (t2/delete! :notification_card :send_condition [:in ["change_up" "change_down"]])
+        (rollback!)
+        (is (thrown? Exception (t2/select :notification_card :change_bps 1500)))
+        (is (= ["has_result"] (t2/select-fn-vec :send_condition :notification_card)))
+        (migrate!)
+        (is (= {"has_result" nil} (t2/select-fn->fn :send_condition :change_bps :notification_card)))))))

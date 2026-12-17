@@ -45,6 +45,7 @@ import type {
 } from "metabase-types/api";
 
 import type { NotificationTriggerOption } from "./modals/CreateOrEditQuestionAlertModal/types";
+import { isChangeTrigger, supportsPeriodChange } from "./period-change";
 
 export const getScheduleDefaultsWithoutHour: GetScheduleDefaults = (
   scheduleType,
@@ -278,6 +279,8 @@ export const alertHasValidTarget = (
   const handlers = notification.handlers;
 
   return Boolean(
+    (!isChangeTrigger(notification.payload?.send_condition) ||
+      notification.payload?.change_bps) &&
     channelSpec?.channels &&
     handlers.length > 0 &&
     handlers.every((handlers) => channelIsValid(handlers)) &&
@@ -335,11 +338,14 @@ export function getAlertTriggerOptions({
     visualizationSettings,
   });
 
+  const options: NotificationCardSendCondition[] = ["has_result"];
   if (hasValidGoal) {
-    return ["has_result", "goal_above", "goal_below"];
+    options.push("goal_above", "goal_below");
   }
-
-  return ["has_result"];
+  if (question && supportsPeriodChange(question.getResultMetadata())) {
+    options.push("change_up", "change_down");
+  }
+  return options;
 }
 
 type NotificationEnabledChannelsMap = {

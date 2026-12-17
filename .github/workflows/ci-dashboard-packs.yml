@@ -1,0 +1,42 @@
+name: Dashboard packs
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/ci-dashboard-packs.yml"
+      - "resources/automagic_dashboards/**"
+      - "src/metabase/xrays/automagic_dashboards/**"
+      - "test/metabase/xrays/api/automagic_dashboards_test.clj"
+      - "frontend/src/metabase/dashboard/containers/AutomaticDashboardApp/**"
+      - "frontend/src/metabase-types/api/dashboard.ts"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: true
+          persist-credentials: false
+      - name: Build the production application
+        run: docker build --target build -f Dockerfile.local -t dashboard-packs-build .
+      - name: Verify dashboard discovery, queries, and saving
+        run: >-
+          docker run --rm
+          -v "$PWD/test:/app/test:ro" -v "$PWD/test_config:/app/test_config:ro"
+          -v "$PWD/test_modules:/app/test_modules:ro" -v "$PWD/test_resources:/app/test_resources:ro"
+          dashboard-packs-build ./bin/test-agent --oss :only
+          '[metabase.xrays.api.automagic-dashboards-test/dashboard-packs-test
+          metabase.xrays.api.automagic-dashboards-test/dashboard-pack-permissions-test
+          metabase.xrays.api.automagic-dashboards-test/unavailable-dashboard-pack-test
+          metabase.xrays.automagic-dashboards.core-test/related-card-generation-test]'
+      - name: Test the X-ray sidebar and save action
+        if: success() || failure()
+        run: >-
+          docker run --rm dashboard-packs-build
+          bun run test-unit-agent AutomaticDashboardApp.unit.spec.tsx

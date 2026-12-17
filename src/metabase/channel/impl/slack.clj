@@ -215,6 +215,8 @@
                          :text {:type "plain_text"
                                 :text (truncate (str "🔔 " (-> payload :card :name)) header-text-limit)
                                 :emoji true}}]
+                       (when-let [summary (get-in payload [:period_change :summary])]
+                         [{:type "section" :text {:type "plain_text" :text (str summary)}}])
                        (part->sections! {} (:card_part payload) (:timezone payload)))]
     (doall (for [channel (map notification-recipient->channel recipients)]
              {:channel channel

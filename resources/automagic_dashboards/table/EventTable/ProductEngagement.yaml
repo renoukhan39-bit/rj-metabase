@@ -1,0 +1,50 @@
+title: Product engagement for [[this]]
+description: See event volume, weekly active users, and the actions people take.
+applies_to: EventTable
+dashboard_pack: true
+dimensions:
+  - OccurredAt: CreationTimestamp
+  - OccurredAt: CreationDate
+  - OccurredAt:
+      field_type: HasDate
+      named: "^(timestamp|date|event_date|occurred_at|event_time|created_at)$"
+      score: 80
+  - Actor:
+      field_type: FK
+      links_to: UserTable
+  - Action:
+      field_type: Text
+      named: "^(event|event_name|event_type|action|action_name)$"
+metrics:
+  - Events: [count]
+  - ActiveUsers: [distinct, [dimension, Actor]]
+dashboard_filters:
+  - OccurredAt
+  - Action
+cards:
+  - WeeklyEvents:
+      title: Events per week
+      visualization: line
+      dimensions:
+        - OccurredAt: {aggregation: week}
+      metrics: Events
+      width: 18
+  - WeeklyUsers:
+      title: Weekly active users
+      description: Distinct users who recorded at least one event that week.
+      visualization: line
+      dimensions:
+        - OccurredAt: {aggregation: week}
+      metrics: ActiveUsers
+  - EventMix:
+      title: Events by action
+      visualization: row
+      dimensions: Action
+      metrics: Events
+      order_by:
+        - Events: descending
+  - UsersByAction:
+      title: Distinct users by action
+      visualization: bar
+      dimensions: Action
+      metrics: ActiveUsers
