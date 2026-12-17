@@ -512,7 +512,7 @@
    {:keys [v]} :- [:map {:closed true}
                    [:v {:optional true} :string]]]
   (let [setting-key (keyword setting-name)
-        _           (api/check-404 (contains? appearance/custom-illustration-settings setting-key))
+        _           (api/check-404 (contains? appearance/served-image-settings setting-key))
         _           (api/check (setting/can-read-setting? setting-key (setting/current-user-readable-visibilities))
                                [401 (tru "Unauthenticated")])
         {:keys [content-type media-type], image-bytes :bytes, image-hash :hash}

@@ -1,5 +1,6 @@
 import { createSelector } from "@reduxjs/toolkit";
 
+import { RJ_PROJECT_URL } from "metabase/common/utils/help-url";
 import type { State } from "metabase/redux/store";
 import { getPlan, getSetting } from "metabase/settings";
 import type { TokenStatus, Version } from "metabase-types/api";
@@ -41,11 +42,6 @@ export function getStoreUrl(state: State, path: StorePaths = "") {
 export const migrateToCloudGuideUrl = () =>
   // eslint-disable-next-line metabase/no-unconditional-metabase-links-render -- Only shown on Cloud during setup, before whitelabeling can be configured
   "https://www.metabase.com/docs/latest/cloud/migrate/guide";
-
-export const getLearnUrl = (path = "") => {
-  // eslint-disable-next-line metabase/no-unconditional-metabase-links-render -- This is the implementation of getLearnUrl()
-  return `https://www.metabase.com/learn/${path}`;
-};
 
 export const CROWDIN_URL = "https://crowdin.com/project/metabase-i18n";
 
@@ -95,8 +91,9 @@ interface DocsUrlProps {
 
 export const getDocsUrl = (state: State, props: DocsUrlProps) => {
   const url = props.searchQuery
-    ? `https://www.metabase.com/search?${new URLSearchParams({
-        query: props.searchQuery,
+    ? `${RJ_PROJECT_URL}/search?${new URLSearchParams({
+        q: `path:docs ${props.searchQuery}`,
+        type: "code",
       })}`
     : getDocsUrlForVersion(
         getSetting(state, "version"),
@@ -116,36 +113,37 @@ export const getDocsUrlForVersion = (
   page = "",
   anchor = "",
 ) => {
-  let tag = version?.tag;
-  const matches = tag && tag.match(/v[01]\.(\d+)(?:\.\d+)?(-.*)?/);
+  const revision =
+    version?.hash && /^[a-f\d]{7,40}$/i.test(version.hash)
+      ? version.hash
+      : "main";
+  const file = page || "README";
+  return `${RJ_PROJECT_URL}/blob/${revision}/docs/${file}.md${anchor ? `#${anchor}` : ""}`;
+};
 
-  if (matches) {
-    if (
-      matches.length > 2 &&
-      matches[2] &&
-      "-snapshot" === matches[2].toLowerCase()
-    ) {
-      // always point -SNAPSHOT suffixes to "latest", since this is likely a development build off of master
-      tag = "latest";
-    } else {
-      // otherwise, it's a regular OSS or EE version string, just link to the major OSS doc link
-      tag = "v0." + matches[1];
-    }
-  } else {
-    // otherwise, just link to the latest tag
-    tag = "latest";
-  }
+// Learn articles use different paths and anchors from the guides shipped in this repository.
+const LEARN_GUIDES = new Map([
+  ["metabase-basics/getting-started/models", "data-modeling/models/models"],
+  [
+    "metabase-basics/querying-and-dashboards/sql-in-metabase/field-filters",
+    "questions/native-editor/field-filters",
+  ],
+  [
+    "grow-your-data-skills/learn-sql/debugging-sql/sql-syntax",
+    "troubleshooting-guide/sql",
+  ],
+  [
+    "metabase-basics/administration/administration-and-operation/making-dashboards-faster",
+    "troubleshooting-guide/db-performance",
+  ],
+]);
 
-  if (page) {
-    page = `${page}.html`;
-  }
-
-  if (anchor) {
-    anchor = `#${anchor}`;
-  }
-
-  // eslint-disable-next-line metabase/no-unconditional-metabase-links-render -- This function is only used by this file and "metabase/utils/settings"
-  return `https://www.metabase.com/docs/${tag}/${page}${anchor}`;
+export const getLearnUrl = (path = "") => {
+  const [topic] = path.split("#");
+  return getDocsUrlForVersion(
+    undefined,
+    LEARN_GUIDES.get(topic) ?? "getting-started/start",
+  );
 };
 
 interface UpgradeUrlOpts {

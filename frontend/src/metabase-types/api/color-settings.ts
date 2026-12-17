@@ -21,3 +21,7 @@ export type ColorSettings = Partial<Record<ColorSettingsKey, string>> & {
   "core-filter"?: never;
   "core-summarize"?: never;
 };
+
+export type ClientBrandColors = Required<
+  Pick<ColorSettings, "brand" | "accent0">
+>;

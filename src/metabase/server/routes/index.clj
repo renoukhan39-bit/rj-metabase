@@ -112,10 +112,13 @@
      :language               (hiccup.util/escape-html (or (i18n/user-locale-string) (system/site-locale)))
      :userColorScheme        (escape-script (json/encode (users-settings/color-scheme)))
      :favicon                (hiccup.util/escape-html (let [custom-favicon (appearance/application-favicon-url)]
-                                                        (if (and config/is-dev?
-                                                                 (= custom-favicon "app/assets/img/favicon.ico"))
-                                                          "app/assets/img/favicon-dev.ico"
+                                                        (if (= custom-favicon "app/assets/img/favicon.ico")
+                                                          (or (:rj-brand-logo public-settings)
+                                                              (when config/is-dev? "app/assets/img/favicon-dev.ico")
+                                                              custom-favicon)
                                                           custom-favicon)))
+     :touchIcon              (hiccup.util/escape-html (or (:rj-brand-logo public-settings)
+                                                          "app/assets/img/apple-touch-icon.png"))
      :applicationName        (hiccup.util/escape-html (appearance/application-name))
      :uri                    (hiccup.util/escape-html uri)
      :baseHref               (hiccup.util/escape-html (base-href))

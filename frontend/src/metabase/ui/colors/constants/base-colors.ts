@@ -1,6 +1,11 @@
 /* eslint-disable metabase/no-color-literals */
 // NOTE: DO NOT ADD COLORS WITHOUT EXTREMELY GOOD REASON AND DESIGN REVIEW
 
+export const defaultClientColors = {
+  brand: "#176B70",
+  accent0: "#BD5836",
+};
+
 /**
  * Base color palette for Metabase themes.
  * These colors are used to define the light and dark themes.
