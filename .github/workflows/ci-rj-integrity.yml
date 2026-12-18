@@ -1,29 +1,33 @@
 name: RJ trusted policy review
 
-# This workflow must only run code from the protected base. No PR checkout,
-# PR scripts, artifacts, caches, secrets or interpolated contributor text.
+# Only the default branch supplies this job and its code. Do not download PR
+# artifacts, restore caches, use PR paths or interpolate contributor text.
 on:
-  pull_request_target:
-    branches: [main]
-    types: [opened, synchronize, reopened, edited, ready_for_review]
+  workflow_run:
+    workflows: ["RJ pull request checks"]
+    types: [in_progress, completed]
 
 permissions:
+  actions: read
   contents: read
   pull-requests: read
   statuses: write
 
 concurrency:
-  group: rj-policy-${{ github.event.pull_request.number }}
+  group: rj-policy-${{ github.event.workflow_run.head_sha }}
   cancel-in-progress: true
 
 jobs:
   trusted:
     name: Inspect PR metadata from the protected base
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.path == '.github/workflows/ci-rj-quality.yml'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
-      PR_HEAD: ${{ github.event.pull_request.head.sha }}
-      PR_NUMBER: ${{ github.event.pull_request.number }}
+      PR_HEAD: ${{ github.event.workflow_run.head_sha }}
     steps:
       - name: Mark this revision pending
         env:
@@ -34,18 +38,20 @@ jobs:
             -f state=pending -f context="RJ policy integrity" \
             -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: github.event.action == 'completed'
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
           sparse-checkout: |
             .github/scripts/rj_quality
       - name: Verify the file inventory, test changes and current reviews
         id: inspect
+        if: github.event.action == 'completed'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 -B .github/scripts/rj_quality/integrity.py
+        run: python3 -B .github/scripts/rj_quality/trusted_run.py
       - name: Publish the decision against the PR head
-        if: always()
+        if: always() && github.event.action == 'completed'
         env:
           GH_TOKEN: ${{ github.token }}
           RESULT: ${{ steps.inspect.outcome }}

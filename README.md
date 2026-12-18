@@ -141,6 +141,16 @@ foreign key.
 - [Officially supported databases](./docs/databases/connecting.md#connecting-to-supported-databases)
 - [Community drivers](./docs/developers-guide/community-drivers.md)
 
+## Contributing
+
+Before starting an issue, read the [mandatory implementation and testing guide](CONTRIBUTING.md)
+or its [pinned copy](https://github.com/renoukhan39-bit/rj-metabase/issues/28).
+Use the [PR checklist](.github/PULL_REQUEST_TEMPLATE.md) to record the tested
+revision, commands and results. The [quality gate runbook](.github/scripts/rj_quality/README.md)
+explains which checks run and how to add a regression. See the
+[defect analysis](.github/scripts/rj_quality/REVIEW.md) for examples of how to
+verify saved values, failed requests and recovery.
+
 ## Documentation
 
 See the [upstream Metabase handbook](https://www.metabase.com/docs/latest/)

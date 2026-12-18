@@ -3,6 +3,9 @@
 Read the [mandatory guide](../../../CONTRIBUTING.md), [pinned issue #28](https://github.com/renoukhan39-bit/rj-metabase/issues/28)
 and [defect analysis](REVIEW.md) first. When the policy changes, update the issue body from the root guide
 and run `python3 -B .github/scripts/rj_quality/guide.py` to check the entry points.
+With authenticated GitHub CLI access add `--verify-issue`. PR preflight also reads
+the live issue and fails if it is missing, closed, unpinned or differs from the
+entire guide after normalizing line endings and surrounding whitespace.
 
 ## Before opening or updating a PR
 
@@ -25,6 +28,7 @@ bash .github/scripts/rj_quality/install-tools.sh "$tools"
 export PATH="$tools:$PATH"
 bash .github/scripts/rj_quality/coverage.sh .github/scripts/rj_quality
 bash .github/scripts/rj_quality/standards.sh origin/main
+python3 -B .github/scripts/rj_quality/guide.py --verify-issue
 bash -n .github/scripts/rj_quality/integration.sh
 docker compose -f docker-compose.local.yml config --quiet
 docker build -f Dockerfile.local -t rj-metabase:local .
@@ -55,7 +59,7 @@ format of the test and handoff sections. Include the checked mandatory checklist
 
 ### Handoff
 
-- Next independent reviewer repeats isolation and restores one workspace.
+- Next maintainer repeats isolation and restores one workspace.
 - Remaining release operator verifies replacement-host recovery on staging.
 ```
 
@@ -64,7 +68,7 @@ Refresh it after every push. Record real failures, skips or unverified required 
 in the evidence section. The job stays red until these are resolved and rerun.
 Describe non-counted build results, earlier failures and fixtures outside that section.
 Put release-only checks and inapplicable cases in the handoff with reasons.
-The independent reviewer verifies that all mandatory behavior is actually covered.
+The maintainer verifies that all mandatory behavior is actually covered.
 PR text is never executed.
 
 ## Verify the tested revision
@@ -147,7 +151,7 @@ test that this gate actually runs. Use one of the following routes.
   and check its completion in `report.py`. Include positive and failing cases
   in the policy tests. Update the tracker with the failure this test prevents.
 
-The gate checks paths and runner outcomes. An independent reviewer must confirm
+The gate checks paths and runner outcomes. The maintainer must confirm
 that the assertions cover the reported defect and that the release evidence is
 adequate. A changed test file alone cannot establish relevance.
 
@@ -177,7 +181,7 @@ cancellation and missing results fail the decision.
 
 | Unit-test scope | Minimum lines | Minimum branches |
 | --- | --- | --- |
-| Gate Python | 71% | Review decisions separately |
+| Gate Python | 76% | Review decisions separately |
 | Workspaces | 77% | Review decisions separately |
 | Billing renderer | 89% | Review decisions separately |
 | Briefings | 87% | Review decisions separately |
@@ -190,6 +194,25 @@ These are measured service or runner floors. Python excludes test code and live
 harnesses invoked separately. Node measures imported modules and excludes test
 files. Neither measures whole-product coverage. Check changed branches and
 error handling during review, including code outside these denominators.
+
+[checks.py](checks.py) also requires at least 91 policy tests and 90 service
+tests. Each suite has its own minimum. The Python minima for workspaces, billing,
+briefings and sync are 16, 2, 13 and 28 respectively. Node requires 15 billing,
+12 Ask AI and four portal tests. A passing sibling cannot compensate for a missing
+test in another suite. For the fixed native groups, the observed lower bounds are
+
+| Group | Jest files / cases | Clojure tests / assertions |
+| --- | --- | --- |
+| Branding | 7 / 80 | 20 / 129 |
+| Dashboard packs | 1 / 5 | 4 / 151 |
+| Alerts | 2 / 48 | 5 / 58 |
+| File parsing | Covered by sync browser tests | 2 / 15 |
+
+Additional selected native files and namespaces must report results too. Raise
+these minima when extending permanent coverage. Reviewers still need to check
+that the new assertions fail for the original defect and guard the right values.
+The diff guard rejects a net loss of recognizable test definitions in a test
+file. Preserve the cases when refactoring. Dynamic registrations require review.
 
 Preflight scans added lines with Gitleaks, checks changed workflows and shell
 scripts, runs Ruff lint, selected security rules and formatting on changed Python,
@@ -204,28 +227,63 @@ requirements. This comparison cannot clear historical dependencies, dynamically
 resolved Maven transitives, container layers or downloads in scripts. Audit those
 separately. Pin actions by commit and downloadable tools by checksum.
 
-`ci-rj-integrity.yml` runs on `pull_request_target` for main using the base commit.
-It reads PR metadata and patches as data and never runs PR code. Its status is
+`ci-rj-integrity.yml` runs from `main` when GitHub starts and completes
+**RJ pull request checks**. The `workflow_run` trigger works with GitHub's
+[default public repository policy](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target#default-policy-for-pull_request_target).
+Leave that policy enabled. The first event marks the PR head pending. At
+completion the trusted job verifies the originating workflow path, repository,
+source branch and SHA against a unique open PR. This works even when GitHub
+omits the list of linked PRs on a fork run. The latest attempt must have
+succeeded. A moved target or stale result needs a new verification.
+
+The default branch recomputes the expected adapter jobs from both old and new
+filenames and checks GitHub's job inventory for the latest attempt. Each job must
+belong to the expected run and head. A missing, duplicate or unsuccessful
+required step blocks the status. A Markdown-only reference may omit production
+steps. An unselected adapter may skip. Adding or renaming a required job or
+step needs a compatible transition for the verifier on `main`. Test the existing
+and proposed contracts together before changing the workflow. Matching step
+names cannot establish what their commands actually do.
+
+The trusted job reads metadata and patches as data and never runs PR code.
+It checks out the default branch commit associated with the trusted event. Its status is
 `RJ policy integrity` on the PR head. Incomplete inventories or truncated code
-diffs, deleted verification files, reduced coverage floors and known suppression patterns fail. Changes
-to tests, workflows and controls also need an independent human with write access
-to approve the current revision. After approval, rerun the trusted job or edit
-the PR evidence to refresh the status. Resolve all review conversations. Inspect
-any replacement assertion for semantic equivalence and useful failure behavior.
-Do not give this job secrets, PR artifacts, untrusted executables or caches.
+diffs, deleted verification files, reduced coverage floors and known suppression patterns fail.
+
+A sole maintainer can use the verified-owner path. GitHub must identify the same
+personal account as the repository owner, PR author, originating workflow actor
+and only writer, with administrator permission. Both branches must be in this
+repository. Unavailable writer data or outstanding requests for changes
+prevent this path. A fork or another contributor needs an independent writer
+to approve the current revision. On a team, changes to verification code also
+require that approval. Bots and self-approvals never count. After review, rerun
+the trusted job or edit the PR evidence to refresh the status.
+
+The owner or assigned agent must review the diff and repeat critical acceptance
+tests. Review replacement assertions for equivalent or stronger behavior.
+The solo process has no second human review. It retains the same evidence,
+test, coverage, integrity and job checks. Resolve all review conversations.
+Keep credentials, PR artifacts, untrusted executables and caches out of this job.
 
 ## Require the checks on main
 
-1. Confirm both workflows exist on `main`. The trusted status can first run on a
-   subsequent PR to that branch. Verify its publisher and the quality gate on a real PR.
-2. A repository administrator can import [main-ruleset.json](main-ruleset.json) under
-   [Settings → Rules → Rulesets](https://github.com/renoukhan39-bit/rj-metabase/settings/rules).
-   Check existing rules first. The proposed rule applies to `main`, pins both contexts
-   to GitHub Actions, requires an up-to-date branch, independent approval of the
-   last push, applicable code owners and resolved threads. It dismisses stale
-   reviews and blocks direct pushes, deletion and force pushes without a bypass list.
-   Confirm eligible reviewers have write access. Committing JSON alone changes no settings.
-3. Read the effective rules with `gh api repos/renoukhan39-bit/rj-metabase/rules/branches/main`.
+1. Confirm both workflows exist on `main`. Test both publishers on a subsequent PR.
+2. Under [Settings → Rules → Rulesets](https://github.com/renoukhan39-bit/rj-metabase/settings/rules),
+   import **one** profile after checking existing rules. Both require a PR, the
+   current base, both GitHub Actions results and resolved conversations. Both
+   block deletion, force pushes and direct changes and use no bypass list.
+   - **One owner** uses [solo-ruleset.json](solo-ruleset.json). Zero formal approvals
+     avoids requiring a user to approve their own PR. The trusted verifier still
+     requires the owner's review on outside contributions.
+   - **Teams** use [main-ruleset.json](main-ruleset.json). This adds independent
+     approval of the last push and applicable code owners. Resolve unknown owners
+     in the fork and ensure eligible writers can review before enabling it.
+3. From a trusted checkout run `python3 -B .github/scripts/rj_quality/audit_rules.py --solo`
+   with an authenticated administrator CLI. Omit `--solo` for teams. This read-only
+   check compares effective rules and the bypass list, then checks the corresponding
+   reviewer configuration. Committing these files changes no live settings.
+   After adding a writer, switch to team rules and check the reviewer roster again.
+4. Read the effective rules with `gh api repos/renoukhan39-bit/rj-metabase/rules/branches/main`.
    Use a disposable PR to verify that a missing result or failed check blocks merge.
    Restore genuine evidence and verify success on the updated revision. The trusted
    status targets PR heads. Keep merge queues off until trusted status reporting

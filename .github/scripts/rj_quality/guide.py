@@ -1,6 +1,9 @@
 """Keep the mandatory contributor checklist identical across entry points."""
 
+import argparse
+import json
 from pathlib import Path
+import subprocess
 
 ROOT = Path(__file__).resolve().parents[3]
 SOURCE = "CONTRIBUTING.md"
@@ -35,5 +38,34 @@ def verify(root=ROOT):
             raise ValueError(f"Synchronize {name} with {SOURCE} and issue #28")
 
 
+def verify_issue(issue, root=ROOT):
+    guide = (root / SOURCE).read_text().strip()
+    if (
+        not issue
+        or issue["state"] != "OPEN"
+        or issue["isPinned"] is not True
+        or "# " + issue["title"] != guide.splitlines()[0]
+        or issue["body"].replace("\r\n", "\n").strip() != guide
+    ):
+        raise ValueError(f"Keep issue #28 open, pinned and synchronized with {SOURCE}")
+
+
+def github_issue():
+    query = """query {
+      repository(owner: "renoukhan39-bit", name: "rj-metabase") {
+        issue(number: 28) { title state isPinned body }
+      }
+    }"""
+    data = subprocess.check_output(["gh", "api", "graphql", "-f", "query=" + query])
+    return json.loads(data)["data"]["repository"]["issue"]
+
+
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--verify-issue", action="store_true", help="Also compare the live pinned issue via gh"
+    )
+    args = parser.parse_args()
     verify()
+    if args.verify_issue:
+        verify_issue(github_issue())
