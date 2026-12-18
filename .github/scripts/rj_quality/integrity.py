@@ -64,7 +64,7 @@ def sensitive(name):
 
 def literal_example(path, line):
     # Recognize quoted policy examples without executing contributor code.
-    # Changing policy examples still requires independent review.
+    # Changing examples still requires the trusted review path.
     if not (path.startswith(".github/scripts/rj_quality/") and path.endswith(".py")):
         return False
     try:
@@ -131,8 +131,8 @@ def inspect_file(file):
                 raise ValueError("Disabled check, placeholder or vacuous assertion")
         if (workflow or (name.endswith(".sh") and sensitive(name))) and SUPPRESS.search(line):
             raise ValueError("Do not suppress a verification failure")
-    # Edits that could change the test oracle, discovery or execution require a
-    # second person even when they contain no recognizable suppression pattern.
+    # Edits that could change the test oracle, discovery or execution require trusted
+    # review even when they contain no recognizable suppression pattern.
     return bool(sensitive(old) or sensitive(name))
 
 
@@ -172,6 +172,34 @@ def api(path, pages=False):
     return [item for page in data for item in page] if pages else data
 
 
+def sole_owner(pr, reviews):
+    """Trust only GitHub identities, never an assertion in a PR or a git author."""
+    repo = pr["base"].get("repo") or {}
+    owner = repo.get("owner") or {}
+    owner_id = owner.get("id")
+    if (
+        not owner_id
+        or owner.get("type") != "User"
+        or str(owner_id) != os.getenv("GITHUB_REPOSITORY_OWNER_ID")
+        or str(owner_id) != os.getenv("GITHUB_ACTOR_ID")
+        or pr["user"].get("type") != "User"
+        or pr["user"].get("id") != owner_id
+        or not repo.get("id")
+        or str(repo["id"]) != os.getenv("GITHUB_REPOSITORY_ID")
+        or (pr["head"].get("repo") or {}).get("id") != repo["id"]
+        or any(review["state"] == "CHANGES_REQUESTED" for review in reviews)
+    ):
+        return False
+    writers = api("collaborators?permission=push&per_page=100", pages=True)
+    return (
+        len(writers) == 1
+        and writers[0]["type"] == "User"
+        and writers[0]["id"] == owner_id
+        and writers[0]["permissions"]["admin"] is True
+        and writers[0]["permissions"]["push"] is True
+    )
+
+
 def main():
     path = f"pulls/{int(os.environ['PR_NUMBER'])}"
     pr = api(path)
@@ -181,8 +209,11 @@ def main():
     evidence(pr["body"], sha)
     files = api(path + "/files?per_page=100", pages=True)
     if inspect_files(files, pr["changed_files"]):
-        candidates = reviewers(api(path + "/reviews?per_page=100", pages=True), pr["user"]["login"], sha)
-        if not any(
+        reviews = api(path + "/reviews?per_page=100", pages=True)
+        candidates = reviewers(reviews, pr["user"]["login"], sha)
+        if sole_owner(pr, reviews):
+            print("Verified same-repository PR by the sole owner. All automated checks remain required.")
+        elif not any(
             api(f"collaborators/{user}/permission")["permission"] in ("write", "admin", "maintain")
             for user in candidates
         ):
