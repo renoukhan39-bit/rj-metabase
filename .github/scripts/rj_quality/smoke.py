@@ -1,6 +1,7 @@
 """Exercise a freshly built application through real, disposable HTTP sessions."""
 
 import json
+from pathlib import Path
 import secrets
 import sys
 import traceback
@@ -73,6 +74,10 @@ def main():
     request(path, {"name": "Forbidden"}, method="PUT", expected=401)
     saved = request(path, session=login(admin))
     verify_dashboard(saved, "Saved revision", dashboard["id"])
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "services/bi-as-code"))
+    from live import verify as verify_bi
+
+    verify_bi(request, login(admin))
     print(
         "Verified two roles, denied settings write, invalid input, dashboard edit, anonymous denial and fresh login readback"
     )
@@ -82,7 +87,9 @@ def diagnostic(error):
     """Publish the call site and expected codes. Never print bodies or tokens."""
     frames = traceback.extract_tb(error.__traceback__)
     sites = [
-        f"{f.name} line {f.lineno}" for f in frames if f.filename.endswith(("contracts.py", "smoke.py"))
+        f"{f.name} line {f.lineno}"
+        for f in frames
+        if f.filename.endswith(("contracts.py", "smoke.py", "live.py", "schema_gate.py"))
     ]
     reason = type(error).__name__
     if isinstance(error, (ValueError, AssertionError)) and frames:

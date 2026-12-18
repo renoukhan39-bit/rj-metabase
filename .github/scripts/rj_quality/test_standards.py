@@ -119,6 +119,17 @@ class GuardTest(unittest.TestCase):
             )
         )
 
+    def test_bi_gate_requires_its_discovered_regressions_and_protected_manifests(self):
+        implementation = "services/bi-as-code/schema_gate.py"
+        regression = "services/bi-as-code/test_git.py"
+        for change in ({implementation}, {implementation, "services/bi-as-code/unregistered.py"}):
+            with self.assertRaisesRegex(ValueError, "executed regression"):
+                verify_scope(25, False, set(), change, change)
+        changes = {implementation, regression}
+        verify_scope(25, False, set(), changes, changes)
+        for name in (implementation, "bi/north.yaml", "bi/south.json"):
+            self.assertTrue(integrity.inspect_file(edit(name, "version: 1")))
+
     def test_approval_bound_to_current_human_and_latest_decision(self):
         approved = {"state": "APPROVED", "user": {"login": "keeper", "type": "User"}, "commit_id": HEAD}
         self.assertEqual(integrity.reviewers([approved], "author", HEAD), ["keeper"])

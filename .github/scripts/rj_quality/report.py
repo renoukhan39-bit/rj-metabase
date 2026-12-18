@@ -14,6 +14,7 @@ def outcomes(steps, is_pr):
     yield "Gate tests and Compose configuration", status("policy")
     yield "Security, lint, formatting and dependencies", status("standards")
     yield "Issue, evidence and test selection", status("plan")
+    yield "BI schema compatibility", status("bi")
     if is_pr:
         yield "GitHub issue verification", status("issue")
     outputs = steps.get("plan", {}).get("outputs", {})

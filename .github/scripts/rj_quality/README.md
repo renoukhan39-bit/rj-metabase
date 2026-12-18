@@ -135,6 +135,19 @@ outcomes and requires each selected integration block to record completion.
 A missing, skipped or failing required step fails the gate. Inspect the first
 failure in the Actions log before interpreting later missing steps.
 
+## Saved native questions
+
+Each PR also runs at least 21 [BI schema checks](../../../services/bi-as-code/README.md)
+using PostgreSQL 16. Preflight compares the registered SQL, tables and output
+signatures at the base and proposed merge. The production smoke test verifies
+the export against an actual saved question and a changed column. Preserve the
+audit decision with the PR and its status checks. Run locally from the root.
+
+```sh
+python3 -m pip install --only-binary=:all: -r services/bi-as-code/requirements.txt
+bash services/bi-as-code/with-postgres.sh bash services/bi-as-code/verify.sh origin/main
+```
+
 ## Adding a feature after the first ten
 
 Use the real issue number. A non-documentation closing PR, or a change under
@@ -182,6 +195,7 @@ cancellation and missing results fail the decision.
 | Unit-test scope | Minimum lines | Minimum branches |
 | --- | --- | --- |
 | Gate Python | 76% | Review decisions separately |
+| BI schema checker | 85% | Review decisions separately |
 | Workspaces | 77% | Review decisions separately |
 | Billing renderer | 89% | Review decisions separately |
 | Briefings | 87% | Review decisions separately |
@@ -195,7 +209,7 @@ harnesses invoked separately. Node measures imported modules and excludes test
 files. Neither measures whole-product coverage. Check changed branches and
 error handling during review, including code outside these denominators.
 
-[checks.py](checks.py) also requires at least 91 policy tests and 90 service
+[checks.py](checks.py) also requires at least 92 policy tests and 90 original service
 tests. Each suite has its own minimum. The Python minima for workspaces, billing,
 briefings and sync are 16, 2, 13 and 28 respectively. Node requires 15 billing,
 12 Ask AI and four portal tests. A passing sibling cannot compensate for a missing

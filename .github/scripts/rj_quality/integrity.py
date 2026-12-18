@@ -26,6 +26,8 @@ PROTECTED = (
     ".gitattributes",
     "package.json",
     "resources/openapi/",
+    "services/bi-as-code/",
+    "bi/",
     ".github/dependabot",
     ".lychee",
 )
