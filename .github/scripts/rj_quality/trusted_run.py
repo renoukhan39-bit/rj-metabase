@@ -135,7 +135,9 @@ def verify_run(event, base_id, base_sha, head):
     # The checker loads the current PR description, patches and reviews directly
     # from GitHub. No PR code, runner output, cache or artifact enters this job.
     os.environ["PR_NUMBER"] = str(int(pr["number"]))
-    changed, closes = integrity.main(base_sha)
+    # The PR workflow actor authenticated the head. An operator rerunning the
+    # trusted job cannot turn a fork or another author's PR into an owner change.
+    changed, closes = integrity.main(base_sha, str((run.get("actor") or {}).get("id", "")))
     latest = integrity.api(
         f"actions/workflows/ci-rj-quality.yml/runs?event=pull_request&head_sha={head}&per_page=1"
     )["workflow_runs"]

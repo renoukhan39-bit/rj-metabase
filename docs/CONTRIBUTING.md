@@ -13,6 +13,9 @@ and the repository's CONTRIBUTING.md. Reproduce the problem, inspect all callers
 map every acceptance criterion to an executable test and verify the proposed merge.
 Record the full head SHA, commands, counts, build results, fixtures and unverified work.
 Block merging on incomplete acceptance criteria or missing, skipped or failing checks.
+A sole owner or assigned agent must verify the acceptance criteria and both
+GitHub results. Never self-approve. External contributions and team verification
+changes require a separate writer to approve the current revision.
 
 <!-- RJ checklist -->
 

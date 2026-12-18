@@ -7,6 +7,9 @@ and the repository's CONTRIBUTING.md. Reproduce the problem, inspect all callers
 map every acceptance criterion to an executable test and verify the proposed merge.
 Record the full head SHA, commands, counts, build results, fixtures and unverified work.
 Block merging on incomplete acceptance criteria or missing, skipped or failing checks.
+A sole owner or assigned agent must verify the acceptance criteria and both
+GitHub results. Never self-approve. External contributions and team verification
+changes require a separate writer to approve the current revision.
 
 <!-- RJ checklist -->
 - [ ] I mapped every acceptance criterion and dependency to code, a test and an observed result.
@@ -28,7 +31,7 @@ operations and stored results, and run the production build before opening a PR.
 Update the tested head and rerun affected checks after each push. Record exact
 counts, outstanding verification, who owns it and what to do next. Validate the
 description locally with the command in the gate guide. The maintainer checks the
-latest CI run and independent review before merging. See the
+latest CI run, owner identity and applicable approvals before merging. See the
 [RJ quality gate](.github/scripts/rj_quality/README.md) for commands and limits.
 
 ## Do Not Edit `docs/` Alongside Code Changes

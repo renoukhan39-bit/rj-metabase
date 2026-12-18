@@ -180,6 +180,37 @@ class TrustedRunTest(unittest.TestCase):
                 ):
                     verify_jobs(self.run, data, {"Dockerfile.local"}, False)
 
+    def test_solo_policy_still_requires_all_jobs_and_the_original_owner_actor(self):
+        owner = dict(login="owner", id=37, type="User")
+        self.pr["user"] = owner
+        self.pr["base"]["repo"]["owner"] = owner
+        self.pr["head"]["repo"]["id"] = self.run["head_repository"]["id"] = 7
+        self.run["actor"] = owner
+        self.doc = edit("test/portal.py", "self.assertEqual(result, expected)")
+        writers = [dict(owner, permissions={"admin": True, "push": True})]
+        with patch.dict(os.environ, GITHUB_REPOSITORY_ID="7", GITHUB_REPOSITORY_OWNER_ID="37"):
+            args = [[self.pr], self.pr, [self.doc], [], writers, self.pr, {"workflow_runs": [self.run]}]
+            paths = self.verify(args + [self.jobs()])
+            self.assertIn("collaborators?permission=push&per_page=100", paths)
+            with self.assertRaisesRegex(ValueError, "required step"):
+                self.verify(args + [self.jobs(markdown=True)])
+            for source in (None, {"id": 76}):
+                self.run["actor"] = source
+                with self.assertRaisesRegex(ValueError, "independent"):
+                    self.verify(args[:4])
+
+    def test_external_code_requires_a_current_writer_approval(self):
+        self.pr["base"]["repo"]["owner"] = dict(login="keeper", type="User", id=1)
+        self.pr["user"]["id"] = 81
+        args = [[self.pr], self.pr, [edit("src/app.py", "return count")]]
+        with self.assertRaisesRegex(ValueError, "independent"):
+            self.verify(args + [[]])
+        approval = {"state": "APPROVED", "commit_id": HEAD, "user": {"login": "keeper", "type": "User"}}
+        self.verify(
+            args
+            + [[approval], {"permission": "admin"}, self.pr, {"workflow_runs": [self.run]}, self.jobs()]
+        )
+
     def test_changed_base_rejected_even_with_matching_head(self):
         self.run["pull_requests"][0]["base"] = {"sha": "d" * 40}
         with self.assertRaisesRegex(ValueError, "older target"):

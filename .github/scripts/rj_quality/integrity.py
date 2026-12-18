@@ -183,7 +183,7 @@ def api(path, pages=False):
     return [item for page in data for item in page] if pages else data
 
 
-def sole_owner(pr, reviews):
+def sole_owner(pr, reviews, actor_id):
     """Trust only GitHub identities, never an assertion in a PR or a git author."""
     repo = pr["base"].get("repo") or {}
     owner = repo.get("owner") or {}
@@ -192,7 +192,7 @@ def sole_owner(pr, reviews):
         not owner_id
         or owner.get("type") != "User"
         or str(owner_id) != os.getenv("GITHUB_REPOSITORY_OWNER_ID")
-        or str(owner_id) != os.getenv("GITHUB_ACTOR_ID")
+        or str(owner_id) != actor_id
         or pr["user"].get("type") != "User"
         or pr["user"].get("id") != owner_id
         or not repo.get("id")
@@ -211,7 +211,7 @@ def sole_owner(pr, reviews):
     )
 
 
-def main(expected_base=None):
+def main(expected_base=None, actor_id=None):
     path = f"pulls/{int(os.environ['PR_NUMBER'])}"
     pr = api(path)
     sha = os.environ["PR_HEAD"]
@@ -221,10 +221,18 @@ def main(expected_base=None):
         raise ValueError("The base changed while resolving this PR")
     _, closes = evidence(pr["body"], sha)
     files = api(path + "/files?per_page=100", pages=True)
-    if inspect_files(files, pr["changed_files"]):
+    sensitive_change = inspect_files(files, pr["changed_files"])
+    owner = (pr["base"].get("repo") or {}).get("owner") or {}
+    external = owner and (
+        pr["user"].get("id") != owner.get("id")
+        or (pr["head"].get("repo") or {}).get("id") != pr["base"]["repo"].get("id")
+    )
+    if sensitive_change or external:
         reviews = api(path + "/reviews?per_page=100", pages=True)
         candidates = reviewers(reviews, pr["user"]["login"], sha)
-        if sole_owner(pr, reviews):
+        if actor_id is None and os.getenv("GITHUB_EVENT_NAME") == "pull_request_target":
+            actor_id = os.getenv("GITHUB_ACTOR_ID")
+        if sole_owner(pr, reviews, actor_id):
             print("Verified same-repository PR by the sole owner. All automated checks remain required.")
         elif not any(
             api(f"collaborators/{user}/permission")["permission"] in ("write", "admin", "maintain")

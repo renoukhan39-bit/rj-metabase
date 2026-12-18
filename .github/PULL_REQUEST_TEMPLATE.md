@@ -39,6 +39,10 @@ Closes #<issue_number>
 
 ### Handoff
 
+<!-- Record the acceptance reviewer and remaining checks. A sole owner or assigned
+     agent verifies the actual behavior. External changes require current writer
+     approval. Keep both automated results mandatory. -->
+
 - Next <person or role and exact next check>
 - Remaining <unverified release checks, reasons and owner, or none>
 
