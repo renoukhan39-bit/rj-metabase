@@ -1,0 +1,4 @@
+pglast==6.17
+psycopg[binary]==3.2.12
+PyYAML==6.0.3
+setuptools==84.2.1

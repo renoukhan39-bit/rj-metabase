@@ -57,11 +57,14 @@ echo "::group::Production image and role checks"
 bash "$here/build-image.sh" --target build -t rj-quality:build
 bash "$here/application-lint.sh" "${BASE_SHA:?Missing base commit}"
 bash "$here/build-image.sh" -t rj-metabase:local
+python3 -m pip install --only-binary=:all: -r services/bi-as-code/requirements.txt
 start_stack quality-core
+start_warehouse quality-core
 # A contract failure is still fatal. Tear down its stack and gather the
 # independent feature results before returning the failure to the gate.
 smoke_exit=0
-python3 -B "$here/smoke.py" || smoke_exit=$?
+RJ_BI_SOURCE_PASSWORD="$POSTGRES_PASSWORD" bash services/bi-as-code/with-postgres.sh \
+  python3 -B "$here/smoke.py" || smoke_exit=$?
 finish_stack
 if (( smoke_exit == 0 )); then complete_suite app; fi
 echo "::endgroup::"

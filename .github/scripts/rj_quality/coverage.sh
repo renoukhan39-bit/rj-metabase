@@ -4,6 +4,7 @@ set -euo pipefail
 suite=${1:?Pass a registered Python suite directory}
 case "$suite" in
   .github/scripts/rj_quality) minimum=76 ;;
+  services/bi-as-code) minimum=85 ;;
   deploy/workspaces) minimum=77 ;;
   services/rj-billing) minimum=89 ;;
   services/briefings) minimum=87 ;;

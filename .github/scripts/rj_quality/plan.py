@@ -219,6 +219,11 @@ def verify_scope(issue, closes, added, changed, current):
             "Use a reference for documentation-only work. A feature closure requires code and a regression."
         )
     adapter_tests = {
+        "services/bi-as-code/": {
+            "services/bi-as-code/test_git.py",
+            "services/bi-as-code/test_schema_gate.py",
+            "services/bi-as-code/test_manifest.py",
+        },
         "services/federation/": {
             ".github/scripts/rj_quality/test_federation.py",
             "services/federation/tests/test_join.py",

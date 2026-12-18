@@ -1,0 +1,18 @@
+version: 1
+workspace: north
+database_id: 7
+tables:
+  subscriptions:
+    tenant_id: text
+    annual_cents: bigint
+    status: text
+cards:
+  - id: 41
+    name: Active subscription revenue
+    sql: >-
+      SELECT tenant_id, SUM(annual_cents) AS arr_cents
+      FROM subscriptions WHERE status = 'active'
+      GROUP BY tenant_id
+  - id: 42
+    name: Subscriptions by status
+    sql: SELECT status, COUNT(*) AS subscriptions FROM subscriptions GROUP BY status

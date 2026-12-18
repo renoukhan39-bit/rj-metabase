@@ -164,6 +164,7 @@ class TrustedRunTest(unittest.TestCase):
             "Verify formatting, static analysis, secrets, links and dependency advisories",
             "Check issue link, test evidence, dependencies and required suites",
             "Build from source and run the selected integration suites",
+            "Validate saved questions against versioned PostgreSQL schemas",
             "Run python3 -B .github/scripts/rj_quality/checks.py node deploy/client-portals/test/*.test.mjs",
             "Require every expected job, including selected adapter checks",
             "Compare saved charts and metrics on PostgreSQL and SQLite",

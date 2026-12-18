@@ -236,7 +236,7 @@ class SummaryTest(unittest.TestCase):
         self.assertIn("merge_group:", workflow)
 
     def test_every_planned_step_and_completion_is_required(self):
-        ids = "policy plan issue standards regressions workspaces billing overlay ask briefings portals sync integration"
+        ids = "policy plan issue standards bi regressions workspaces billing overlay ask briefings portals sync integration"
         steps = {key: {"outcome": "success"} for key in ids.split()}
         steps["plan"]["outputs"] = {"suites": "app " + " ".join(REQUIRED)}
         markers = steps["integration"]["outputs"] = {
@@ -275,7 +275,7 @@ class SummaryTest(unittest.TestCase):
         self.assertNotIn("app", completion_notice(steps))
 
     def test_only_markdown_pr_can_have_a_lightweight_plan(self):
-        steps = {k: {"outcome": "success"} for k in ("policy", "plan", "issue", "standards")}
+        steps = {k: {"outcome": "success"} for k in ("policy", "plan", "issue", "standards", "bi")}
         steps["plan"]["outputs"] = {"suites": "", "markdown": "1"}
         self.assertTrue(all(x == "success" for _, x in outcomes(steps, True)))
         self.assertFalse(all(x == "success" for _, x in outcomes(steps, False)))

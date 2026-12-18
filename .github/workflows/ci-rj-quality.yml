@@ -73,12 +73,18 @@ jobs:
           tools=$(mktemp -d)
           bash .github/scripts/rj_quality/install-tools.sh "$tools"
           PATH="$tools:$PATH" bash .github/scripts/rj_quality/standards.sh "$BASE_SHA"
+      - name: Validate saved questions against versioned PostgreSQL schemas
+        id: bi
+        run: |
+          python3 -m pip install --only-binary=:all: -r services/bi-as-code/requirements.txt
+          python3 -m pip check
+          bash services/bi-as-code/with-postgres.sh bash services/bi-as-code/verify.sh "$BASE_SHA"
       - name: Save the preflight outcomes for the final report
         id: summary
         env:
           RESULTS: ${{ toJSON(steps) }}
         run: |
-          jq -er '"checks=" + ({policy,plan,issue,standards}|tojson)' <<< "$RESULTS" >> "$GITHUB_OUTPUT"
+          jq -er '"checks=" + ({policy,plan,issue,standards,bi}|tojson)' <<< "$RESULTS" >> "$GITHUB_OUTPUT"
 
   linux:
     name: Production build and installed features

@@ -13,7 +13,8 @@ import unittest
 # Lower bounds from successful production and service runs. These complement
 # coverage and per-module discovery, which can both survive losing a test.
 CASE_FLOORS = {
-    ".github/scripts/rj_quality": 91,
+    ".github/scripts/rj_quality": 92,
+    "services/bi-as-code": 18,
     "deploy/workspaces": 16,
     "services/rj-billing": 2,
     "services/briefings": 13,

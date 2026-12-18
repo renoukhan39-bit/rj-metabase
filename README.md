@@ -31,6 +31,12 @@ businesses in one Compose project. Each business gets an HTTPS hostname, a
 Metabase process, and a PostgreSQL application database for its users, connected
 databases, dashboards, and settings.
 
+### Check saved SQL before changing a database
+
+The [BI schema gate](services/bi-as-code/README.md) checks versioned PostgreSQL
+schemas and Metabase native questions in Git. Each PR identifies broken card
+IDs and changed output columns without running those queries on live data.
+
 ### Publish metrics from Git
 
 Use the [semantic metrics publisher](services/semantic-metrics/README.md) to preview

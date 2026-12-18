@@ -24,6 +24,7 @@ ALWAYS = {
         "Check issue link, test evidence, dependencies and required suites",
         "Confirm the linked GitHub issue exists and can be closed if requested",
         "Verify formatting, static analysis, secrets, links and dependency advisories",
+        "Validate saved questions against versioned PostgreSQL schemas",
         "Save the preflight outcomes for the final report",
     ),
     LINUX: ("Report each required outcome and fail on missing checks",),
