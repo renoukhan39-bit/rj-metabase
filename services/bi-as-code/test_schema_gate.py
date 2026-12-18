@@ -45,6 +45,49 @@ class MigrationTest(unittest.TestCase):
             card["sql"] = card["sql"].replace("amount", "gross")
         self.assertEqual(gate.inspect(after)["failed"], [])
 
+    def test_type_migration_reports_bad_literals_without_hiding_later_cards(self):
+        before = copy.deepcopy(REPORT)
+        before["tables"]["sales"]["id"] = "text"
+        before["cards"] = [
+            {"id": 1, "name": "Customer", "sql": "SELECT region FROM sales WHERE id = 'private-ref'"},
+            {"id": 2, "name": "All sales", "sql": "SELECT count(*) FROM sales"},
+            {"id": 3, "name": "Region", "sql": "SELECT region FROM sales WHERE region = 'east'"},
+        ]
+        base = gate.inspect(before)
+        self.assertEqual(base["failed"], [])
+        after = copy.deepcopy(before)
+        after["tables"]["sales"]["id"] = "integer"
+        after["tables"]["sales"]["region"] = "smallint"
+        result = gate.inspect(after, base)
+        self.assertEqual(
+            result["failed"],
+            [{"card": 1, "reason": "invalid_value"}, {"card": 3, "reason": "invalid_value"}],
+        )
+        self.assertEqual(result["passed"], [base["passed"][1]])
+        self.assertNotIn("private-ref", json.dumps(result))
+
+    def test_fifty_cards_rename_and_repair_preserve_unaffected_signatures(self):
+        doc = copy.deepcopy(REPORT)
+        doc["cards"] = [
+            dict(doc["cards"][i % 2 if i <= 35 else 2], id=i, name=f"Chart {i}") for i in range(1, 51)
+        ]
+        base = gate.inspect(doc)
+        self.assertEqual([r["card"] for r in base["passed"]], list(range(1, 51)))
+        columns = doc["tables"]["sales"]
+        columns["gross"] = columns.pop("amount")
+        broken = gate.inspect(doc, base)
+        self.assertEqual(broken["failed"], [{"card": i, "reason": "missing_column"} for i in range(1, 36)])
+        self.assertEqual(broken["passed"], base["passed"][35:])
+        for card in doc["cards"]:
+            card["sql"] = (
+                card["sql"]
+                .replace("amount", "gross")
+                .replace("SELECT gross FROM", "SELECT gross AS amount FROM")
+            )
+        fixed = gate.inspect(doc, base)
+        self.assertEqual(fixed["failed"], [])
+        self.assertEqual(fixed["passed"], base["passed"])
+
     def test_typed_output_contract_detects_renamed_alias_type_change_and_removal(self):
         base = gate.inspect(REPORT)
         after = copy.deepcopy(REPORT)

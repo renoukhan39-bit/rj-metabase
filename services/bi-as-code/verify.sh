@@ -16,6 +16,13 @@ jq -e '
   all(.workspaces[]; (.passed | length) > 0 and (.failed | length) == 0)
 ' "$report" >/dev/null || result=1
 cat "$report"
+if [[ $result != 0 && ${GITHUB_ACTIONS:-} == true ]]; then
+  # Keep a bounded diagnostic on the check alongside the full summary.
+  jq -r '[.workspaces[] | .workspace as $w | .failed[] |
+      select(($w | test("^[a-z][a-z0-9_]{0,62}$")) and (.card | type == "number")
+        and (.reason | test("^[a-z_]+$"))) |
+      "::error::Broken BI card \\(.card) in \\($w) (\\(.reason))"][:5][]' "$report"
+fi
 if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then
   {
     echo '### BI schema verification'

@@ -67,8 +67,9 @@ bash "$dir/with-postgres.sh" python3 "$dir/schema_gate.py" check /tmp/rj-propose
 
 On each PR, GitHub runs the checker against the proposed merge and its base.
 The checker rejects duplicate fields and IDs, ambiguous or missing columns,
-invalid types, changed output names, types or order, cross-schema references,
-writes, SELECT INTO, wildcard projections and unapproved functions. The
+invalid types and filter literals, changed output names, types or order,
+cross-schema references, writes, SELECT INTO, wildcard projections and
+unapproved functions. The
 [implementation](schema_gate.py) lists the supported expressions and types.
 Each file is limited to 1 MiB, 100 tables and 500 cards. The inventory limit
 is 50 workspaces. Split larger deployments into reviewed batches.

@@ -37,6 +37,17 @@ class DocumentsTest(unittest.TestCase):
             with self.subTest(extension=extension), self.assertRaises(gate.Invalid):
                 gate.read(data, extension)
 
+    def test_invalid_implicit_scalars_are_sanitized(self):
+        for data, suffix in (
+            (b"date: 2026-02-31", ".yaml"),
+            (b'{"id":' + b"9" * 4500 + b"}", ".json"),
+        ):
+            with (
+                self.subTest(suffix=suffix),
+                self.assertRaisesRegex(gate.Invalid, "^invalid_document$"),
+            ):
+                gate.read(data, suffix)
+
     def test_strict_version_scope_and_allowlisted_ddl(self):
         first = REPORT["cards"][0]
         for change in (

@@ -137,7 +137,7 @@ failure in the Actions log before interpreting later missing steps.
 
 ## Saved native questions
 
-Each PR also runs at least 18 [BI schema checks](../../../services/bi-as-code/README.md)
+Each PR also runs at least 21 [BI schema checks](../../../services/bi-as-code/README.md)
 using PostgreSQL 16. Preflight compares the registered SQL, tables and output
 signatures at the base and proposed merge. The production smoke test verifies
 the export against an actual saved question and a changed column. Preserve the

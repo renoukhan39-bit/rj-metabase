@@ -52,7 +52,9 @@ def read(raw, suffix):
             return loader.get_single_data()
         finally:
             loader.dispose()
-    except (UnicodeError, json.JSONDecodeError, yaml.YAMLError, RecursionError) as exc:
+    except Invalid:
+        raise
+    except (ValueError, OverflowError, yaml.YAMLError, RecursionError) as exc:
         raise Invalid("invalid_document") from exc
 
 
@@ -325,6 +327,10 @@ def inspect(doc, previous=None):
                 require(previous_shapes.get(card["id"], shape) == shape, "output_contract_changed")
             except Invalid as exc:
                 reason = str(exc)
+            except psycopg.DataError:
+                # A type change can invalidate a saved filter during binding or planning.
+                # Report the card and keep checking, without logging its literal.
+                reason = "invalid_value"
             except psycopg.ProgrammingError as exc:
                 reason = {
                     "42703": "missing_column",
