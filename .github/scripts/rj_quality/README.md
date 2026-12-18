@@ -3,6 +3,9 @@
 Read the [mandatory guide](../../../CONTRIBUTING.md), [pinned issue #28](https://github.com/renoukhan39-bit/rj-metabase/issues/28)
 and [defect analysis](REVIEW.md) first. When the policy changes, update the issue body from the root guide
 and run `python3 -B .github/scripts/rj_quality/guide.py` to check the entry points.
+With authenticated GitHub CLI access add `--verify-issue`. PR preflight also reads
+the live issue and fails if it is missing, closed, unpinned or differs from the
+entire guide after normalizing line endings and surrounding whitespace.
 
 ## Before opening or updating a PR
 
@@ -25,6 +28,7 @@ bash .github/scripts/rj_quality/install-tools.sh "$tools"
 export PATH="$tools:$PATH"
 bash .github/scripts/rj_quality/coverage.sh .github/scripts/rj_quality
 bash .github/scripts/rj_quality/standards.sh origin/main
+python3 -B .github/scripts/rj_quality/guide.py --verify-issue
 bash -n .github/scripts/rj_quality/integration.sh
 docker compose -f docker-compose.local.yml config --quiet
 docker build -f Dockerfile.local -t rj-metabase:local .
@@ -177,7 +181,7 @@ cancellation and missing results fail the decision.
 
 | Unit-test scope | Minimum lines | Minimum branches |
 | --- | --- | --- |
-| Gate Python | 71% | Review decisions separately |
+| Gate Python | 76% | Review decisions separately |
 | Workspaces | 77% | Review decisions separately |
 | Billing renderer | 89% | Review decisions separately |
 | Briefings | 87% | Review decisions separately |
@@ -190,6 +194,25 @@ These are measured service or runner floors. Python excludes test code and live
 harnesses invoked separately. Node measures imported modules and excludes test
 files. Neither measures whole-product coverage. Check changed branches and
 error handling during review, including code outside these denominators.
+
+[checks.py](checks.py) also requires at least 83 policy tests and 90 service
+tests. Each suite has its own minimum. The Python minima for workspaces, billing,
+briefings and sync are 16, 2, 13 and 28 respectively. Node requires 15 billing,
+12 Ask AI and four portal tests. A passing sibling cannot compensate for a missing
+test in another suite. For the fixed native groups, the observed lower bounds are
+
+| Group | Jest files / cases | Clojure tests / assertions |
+| --- | --- | --- |
+| Branding | 7 / 80 | 20 / 129 |
+| Dashboard packs | 1 / 5 | 4 / 151 |
+| Alerts | 2 / 48 | 5 / 58 |
+| File parsing | Covered by sync browser tests | 2 / 15 |
+
+Additional selected native files and namespaces must report results too. Raise
+these minima when extending permanent coverage. Reviewers still need to check
+that the new assertions fail for the original defect and guard the right values.
+The diff guard rejects a net loss of recognizable test definitions in a test
+file. Preserve the cases when refactoring. Dynamic registrations require review.
 
 Preflight scans added lines with Gitleaks, checks changed workflows and shell
 scripts, runs Ruff lint, selected security rules and formatting on changed Python,
@@ -213,6 +236,15 @@ source branch and SHA against a unique open PR. This works even when GitHub
 omits the list of linked PRs on a fork run. The latest attempt must have
 succeeded. A moved target or stale result needs a new verification.
 
+The default branch recomputes the expected adapter jobs from both old and new
+filenames and checks GitHub's job inventory for the latest attempt. Each job must
+belong to the expected run and head. A missing, duplicate or unsuccessful
+required step blocks the status. A Markdown-only reference may omit production
+steps. An unselected adapter may skip. Adding or renaming a required job or
+step needs a compatible transition for the verifier on `main`. Test the existing
+and proposed contracts together before changing the workflow. Matching step
+names cannot establish what their commands actually do.
+
 The trusted job reads metadata and patches as data and never runs PR code.
 It checks out the default branch commit associated with the trusted event. Its status is
 `RJ policy integrity` on the PR head. Incomplete inventories or truncated code
@@ -234,7 +266,14 @@ Do not give this job secrets, PR artifacts, untrusted executables or caches.
    last push, applicable code owners and resolved threads. It dismisses stale
    reviews and blocks direct pushes, deletion and force pushes without a bypass list.
    Confirm eligible reviewers have write access. Committing JSON alone changes no settings.
-3. Read the effective rules with `gh api repos/renoukhan39-bit/rj-metabase/rules/branches/main`.
+3. From a trusted checkout run `python3 -B .github/scripts/rj_quality/audit_rules.py`
+   with an authenticated administrator CLI. This read-only check compares GitHub's
+   effective rules on `main` with the repository ruleset, verifies a visible empty
+   bypass list, checks CODEOWNERS errors and requires at least two human writers.
+   If upstream teams are unknown in this fork, assign eligible local owners with
+   their agreement. Confirm actual write access and review eligibility. The audit
+   expects the repository ruleset above. External or split rules need separate review.
+4. Read the effective rules with `gh api repos/renoukhan39-bit/rj-metabase/rules/branches/main`.
    Use a disposable PR to verify that a missing result or failed check blocks merge.
    Restore genuine evidence and verify success on the updated revision. The trusted
    status targets PR heads. Keep merge queues off until trusted status reporting

@@ -74,10 +74,10 @@ backend_tests() {
     rj-quality:build ./bin/test-agent --oss :only "$2" | python3 -B "$here/checks.py" clojure "$1"
 }
 frontend_tests() {
-  local files=$1
+  local scope=$1
   shift
   docker run --rm rj-quality:build bun run test-unit-agent --runInBand "$@" 2>&1 |
-    python3 -B "$here/checks.py" jest "$files"
+    python3 -B "$here/checks.py" jest "$scope"
 }
 
 # The planner returns validated file names and namespace symbols. Never source a PR-provided list.
@@ -109,18 +109,18 @@ fi
 if includes branding; then
   echo "::group::Branding and HTTPS"
   bash bin/verify-rj-branding
-  frontend_tests 7 ClientBrandingSettingsPage.unit.spec read-brand-logo.unit.spec \
+  frontend_tests branding ClientBrandingSettingsPage.unit.spec read-brand-logo.unit.spec \
     use-help-link.unit.spec SiteUrlWidget.unit.spec selectors/selectors.unit.spec \
     Onboarding/tests/common.unit.spec ParameterLinkedFilters.unit.spec
-  backend_tests 20 '[metabase.appearance.settings-test
+  backend_tests branding '[metabase.appearance.settings-test
     metabase.channel.template.handlebars-test/setup-invitation-links-test]'
   complete_suite branding
   echo "::endgroup::"
 fi
 if includes packs; then
   echo "::group::Dashboard packs"
-  frontend_tests 1 AutomaticDashboardApp.unit.spec.tsx
-  backend_tests 4 '[metabase.xrays.api.automagic-dashboards-test/dashboard-packs-test
+  frontend_tests packs AutomaticDashboardApp.unit.spec.tsx
+  backend_tests packs '[metabase.xrays.api.automagic-dashboards-test/dashboard-packs-test
     metabase.xrays.api.automagic-dashboards-test/dashboard-pack-permissions-test
     metabase.xrays.api.automagic-dashboards-test/unavailable-dashboard-pack-test
     metabase.xrays.automagic-dashboards.core-test/related-card-generation-test]'
@@ -129,9 +129,9 @@ if includes packs; then
 fi
 if includes alerts; then
   echo "::group::Alert configuration, evaluation and delivery"
-  frontend_tests 2 --runTestsByPath frontend/src/metabase/notifications/period-change.unit.spec.ts \
+  frontend_tests alerts --runTestsByPath frontend/src/metabase/notifications/period-change.unit.spec.ts \
     frontend/src/metabase/notifications/modals/CreateOrEditQuestionAlertModal/CreateOrEditQuestionAlertModal.unit.spec.tsx
-  backend_tests 5 '[metabase.app-db.schema-migrations-test/percentage-alert-rollback-test
+  backend_tests alerts '[metabase.app-db.schema-migrations-test/percentage-alert-rollback-test
     metabase.notification.api.notification-test/period-change-configuration-test
     metabase.notification.payload.impl.card-test/period-change-eligibility-test
     metabase.notification.payload.impl.card-test/period-change-email-test
@@ -188,7 +188,7 @@ if includes portals; then
 fi
 if includes sync; then
   echo "::group::File uploads, permission checks and atomic refresh"
-  backend_tests 2 '[metabase.upload.parsing-test]'
+  backend_tests sync '[metabase.upload.parsing-test]'
   export SYNC_ENV=/dev/null
   docker compose -p sync-test -f docker-compose.local.yml -f docker-compose.data-sync.yml build data-sync
   start_stack sync-test -f docker-compose.data-sync.yml

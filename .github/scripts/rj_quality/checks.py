@@ -10,6 +10,35 @@ from tempfile import TemporaryDirectory
 import unittest
 
 
+# Lower bounds from successful production and service runs. These complement
+# coverage and per-module discovery, which can both survive losing a test.
+CASE_FLOORS = {
+    ".github/scripts/rj_quality": 83,
+    "deploy/workspaces": 16,
+    "services/rj-billing": 2,
+    "services/briefings": 13,
+    "services/data-sync": 28,
+    "services/rj-billing/server.test.js": 15,
+    "services/ask-ai/test.mjs": 12,
+    "deploy/client-portals/test/portal.test.mjs": 4,
+}
+
+# Jest reports files and cases. The Clojure reporter counts tests and assertions.
+NATIVE_FLOORS = {
+    "jest:branding": (7, 80),
+    "jest:packs": (1, 5),
+    "jest:alerts": (2, 48),
+    "clojure:branding": (20, 129),
+    "clojure:packs": (4, 151),
+    "clojure:alerts": (5, 58),
+    "clojure:sync": (2, 15),
+}
+
+
+def suite_path(path):
+    return os.path.relpath(Path(path).resolve(), Path(__file__).resolve().parents[3])
+
+
 def test_modules(suite):
     for case in suite:
         if isinstance(case, unittest.TestSuite):
@@ -27,18 +56,20 @@ def python_tests(directory):
     if missing:
         raise SystemExit("No tests discovered in " + ", ".join(sorted(missing)))
     result = unittest.TextTestRunner(verbosity=2).run(suite)
-    if not result.testsRun or result.skipped or result.expectedFailures or not result.wasSuccessful():
-        raise SystemExit(f"{directory} must run at least one test, with no failures or skips")
+    minimum = CASE_FLOORS.get(suite_path(directory), 1)
+    if result.testsRun < minimum or result.skipped or result.expectedFailures or not result.wasSuccessful():
+        required = "one test" if minimum == 1 else f"{minimum} tests"
+        raise SystemExit(f"{directory} must run at least {required}, with no failures or skips")
 
 
-def complete_tap(output):
+def complete_tap(output, minimum=1):
     counts = {}
     for name in ("tests", "pass", "fail", "cancelled", "skipped", "todo"):
         values = re.findall(rf"^# {name} ([0-9]+)$", output, re.M)
         if len(values) != 1:
             return False
         counts[name] = int(values[0])
-    return counts.pop("tests") == counts.pop("pass") > 0 and not any(counts.values())
+    return counts.pop("tests") == counts.pop("pass") >= minimum and not any(counts.values())
 
 
 def app_summary(output):
@@ -52,7 +83,7 @@ def app_summary(output):
     return " ".join(rows[:3]) or "Missing test summary"
 
 
-def complete_app_suite(kind, output, minimum):
+def complete_app_suite(kind, output, minimum, minimum_passed=1):
     # Read the summaries from jest-agent-reporter and bin/test-agent. A missing
     # or changed reporter needs review before its results count as coverage.
     if kind == "jest":
@@ -62,13 +93,13 @@ def complete_app_suite(kind, output, minimum):
         if len(summaries) != 1:
             return False
         files, passed, failed, skipped = map(int, summaries[0])
-        return files >= minimum and passed > 0 and failed == skipped == 0
+        return files >= minimum and passed >= minimum_passed and failed == skipped == 0
     totals = re.findall(r"^Ran (\d+) tests? in [\d.]+ seconds?\s*$", output, re.M)
     assertions = re.findall(r"^(\d+) assertions?, (\d+) failures?, (\d+) errors?\.", output, re.M)
     if len(totals) != 1 or len(assertions) != 1:
         return False
     passed, failed, errors = map(int, assertions[0])
-    return int(totals[0]) >= minimum and passed > 0 and failed == errors == 0
+    return int(totals[0]) >= minimum and passed >= minimum_passed and failed == errors == 0
 
 
 # TAP coverage excludes test files. Require an actual service module in the report.
@@ -95,7 +126,9 @@ def node_tests(paths):
     for path in paths:
         with TemporaryDirectory() as directory:
             report = Path(directory, "results.tap")
-            floor = NODE_FLOORS.get(str(Path(path)))
+            key = suite_path(path)
+            floor = NODE_FLOORS.get(key)
+            minimum = CASE_FLOORS.get(key, 1)
             flags = (
                 [
                     "--experimental-test-coverage",
@@ -121,9 +154,9 @@ def node_tests(paths):
             output = report.read_text() if report.is_file() else ""
             print(run.stdout, end="")
             print(output, end="")
-            if run.returncode or not complete_tap(output):
+            if run.returncode or not complete_tap(output, minimum):
                 raise SystemExit(
-                    f"{path} must register passing Node tests with no failures, skips or pending cases"
+                    f"{path} must register at least {minimum} passing Node tests with no failures, skips or pending cases"
                 )
             if floor:
                 check_coverage(output, *floor)
@@ -188,13 +221,19 @@ if __name__ == "__main__":
     elif args.kind in ("jest", "clojure") and len(args.paths) == 1:
         output = sys.stdin.read()
         print(output, end="")
-        passed = complete_app_suite(args.kind, output, int(args.paths[0]))
+        scope = args.paths[0]
+        if scope.isdecimal() and int(scope) > 0:
+            # Additional changed native tests, outside the fixed regression groups.
+            limits = (int(scope), int(scope))
+        else:
+            limits = NATIVE_FLOORS[f"{args.kind}:{scope}"]
+        passed = complete_app_suite(args.kind, output, *limits)
         if os.getenv("GITHUB_ACTIONS") == "true":
             severity = "notice" if passed else "error"
-            print(f"::{severity}::{args.kind} required {args.paths[0]} or more. {app_summary(output)}")
+            print(f"::{severity}::{args.kind} required {limits[0]} or more. {app_summary(output)}")
         if not passed:
             sys.exit(
-                f"Incomplete or failing {args.kind} test summary. Verify the test selection and reporter."
+                f"Incomplete or failing {args.kind} summary for {scope}. Expected minimum totals {limits}."
             )
     else:
         parser.error("Supply a Python suite directory or explicit Node test files")

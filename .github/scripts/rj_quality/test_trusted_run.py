@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 import os
+import re
 import subprocess
 import tempfile
 from pathlib import Path
@@ -10,7 +11,7 @@ from unittest.mock import patch
 
 from test_evidence import BODY, HEAD
 from test_standards import edit
-from trusted_run import QUALITY, select_pr, verify_run
+from trusted_run import QUALITY, select_pr, verify_jobs, verify_run
 
 
 BASE = "b" * 40
@@ -42,6 +43,47 @@ class TrustedRunTest(unittest.TestCase):
         self.event = {"action": "completed", "workflow_run": self.run}
         self.doc = edit("README.md", "See the contributor guide.")
 
+    def jobs(self, adapters=(), markdown=False):
+        # Take step names from the real workflows so a rename cannot quietly
+        # invalidate the independently specified contract on the default branch.
+        jobs = []
+        workflow = Path(QUALITY).read_text()
+        for name, key in (
+            ("Policy, evidence and security", "preflight"),
+            ("Production build and installed features", "linux"),
+            ("Portal contracts on macOS and Node 24", "portable"),
+            ("RJ quality gate", "gate"),
+            ("metrics", "semantic-metrics"),
+            ("federation", "federated-joins"),
+        ):
+            result = "success"
+            if name in adapters:
+                name += " / verify"
+                block = Path(f".github/workflows/ci-{key}.yml").read_text()
+            elif name in {"metrics", "federation"}:
+                result, block = "skipped", ""
+            else:
+                block = re.split(r"\n  [a-z]+:\n", workflow.split(f"\n  {key}:\n")[1])[0]
+            steps = []
+            for kind, text in re.findall(r"^      - (name|run): (.+)$", block, re.M):
+                if kind == "run":
+                    text = "Run " + text
+                skipped = markdown and key == "linux" and not text.startswith("Report each")
+                steps.append({"name": text, "conclusion": "skipped" if skipped else "success"})
+            jobs.append(
+                dict(
+                    name=name,
+                    id=len(jobs) + 1,
+                    run_id=83,
+                    run_attempt=2,
+                    head_sha=HEAD,
+                    status="completed",
+                    conclusion=result,
+                    steps=steps,
+                )
+            )
+        return dict(total_count=len(jobs), jobs=jobs)
+
     def verify(self, responses):
         with patch.dict(os.environ, PR_HEAD=HEAD), patch("integrity.api", side_effect=responses) as api:
             verify_run(self.event, 7, BASE, HEAD)
@@ -55,6 +97,7 @@ class TrustedRunTest(unittest.TestCase):
                 [self.doc],
                 self.pr,
                 {"workflow_runs": [dict(self.run, **latest)]},
+                self.jobs(),
             ]
         )
 
@@ -68,6 +111,84 @@ class TrustedRunTest(unittest.TestCase):
                 paths[4],
                 f"actions/workflows/ci-rj-quality.yml/runs?event=pull_request&head_sha={HEAD}&per_page=1",
             )
+            self.assertEqual(paths[5], "actions/runs/83/jobs?filter=latest&per_page=100")
+
+    def test_job_selection_uses_actual_changes_and_previous_filenames(self):
+        light = self.jobs(markdown=True)
+        verify_jobs(self.run, light, {"README.md"}, False)
+        for paths, closes in (({"README.md"}, True), ({"src/app.py"}, False), (set(), False)):
+            with self.assertRaisesRegex(ValueError, "required step"):
+                verify_jobs(self.run, light, paths, closes)
+        for selected, name in (
+            (("metrics", "federation"), "Dockerfile.local"),
+            (("metrics",), "src/metabase/metrics/core.clj"),
+            (("federation",), "modules/drivers/clickhouse/src/driver.clj"),
+        ):
+            verify_jobs(self.run, self.jobs(selected), {name}, False)
+            with self.assertRaisesRegex(ValueError, "trusted verification plan"):
+                verify_jobs(self.run, self.jobs(), {name}, False)
+        renamed = dict(self.doc, status="renamed", previous_filename="src/metabase/metrics/README.md")
+        with self.assertRaisesRegex(ValueError, "trusted verification plan"):
+            self.verify([[self.pr], self.pr, [renamed], self.pr, {"workflow_runs": [self.run]}, light])
+
+    def test_overall_success_cannot_hide_missing_duplicate_or_truncated_jobs(self):
+        data = self.jobs()
+        for jobs in (data["jobs"][1:], data["jobs"] + data["jobs"][:1], data["jobs"][:-1]):
+            with self.assertRaises(ValueError):
+                verify_jobs(self.run, dict(total_count=len(jobs), jobs=jobs), {"app.js"}, False)
+        for field, wrong in (("total_count", 7), ("total_count", 0)):
+            with self.assertRaisesRegex(ValueError, "inventory"):
+                verify_jobs(self.run, dict(data, **{field: wrong}), {"app.js"}, False)
+
+    def test_unfinished_or_other_revision_results_and_skipped_checks_are_rejected(self):
+        data = self.jobs()
+        for field, wrong in (
+            ("run_attempt", 1),
+            ("id", 2),
+            ("run_id", 82),
+            ("head_sha", BASE),
+            ("status", "in_progress"),
+            ("conclusion", "skipped"),
+            ("conclusion", "cancelled"),
+        ):
+            with (
+                self.subTest(field=field),
+                patch.dict(data["jobs"][0], {field: wrong}),
+                self.assertRaises(ValueError),
+            ):
+                verify_jobs(self.run, data, {"app.js"}, False)
+
+    def test_omitted_repeated_and_skipped_steps_cannot_hide_behind_success(self):
+        selected = ("metrics", "federation")
+        for step in (
+            "Verify formatting, static analysis, secrets, links and dependency advisories",
+            "Check issue link, test evidence, dependencies and required suites",
+            "Build from source and run the selected integration suites",
+            "Run python3 -B .github/scripts/rj_quality/checks.py node deploy/client-portals/test/*.test.mjs",
+            "Require every expected job, including selected adapter checks",
+            "Compare saved charts and metrics on PostgreSQL and SQLite",
+            "Check the 10M join, saved question, permissions and S3-compatible Parquet",
+        ):
+            for outcomes in ([], ["success", "success"], ["skipped"], ["failure"]):
+                data = self.jobs(selected)
+                (job,) = [job for job in data["jobs"] if any(s["name"] == step for s in job["steps"])]
+                job["steps"] = [s for s in job["steps"] if s["name"] != step]
+                job["steps"].extend({"name": step, "conclusion": result} for result in outcomes)
+                with (
+                    self.subTest(step=step, outcomes=outcomes),
+                    self.assertRaisesRegex(ValueError, "required step"),
+                ):
+                    verify_jobs(self.run, data, {"Dockerfile.local"}, False)
+
+    def test_changed_base_rejected_even_with_matching_head(self):
+        self.run["pull_requests"][0]["base"] = {"sha": "d" * 40}
+        with self.assertRaisesRegex(ValueError, "older target"):
+            self.verify([[self.pr]])
+        self.run["pull_requests"] = []
+        changed = deepcopy(self.pr)
+        changed["base"]["sha"] = "e" * 40
+        with self.assertRaisesRegex(ValueError, "base changed"):
+            self.verify([[self.pr], changed])
 
     def test_wrong_parent_event_workflow_repository_or_revision_never_reads_a_pr(self):
         for key, val in (

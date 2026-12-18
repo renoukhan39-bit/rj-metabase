@@ -5,7 +5,15 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from checks import complete_app_suite, complete_tap, node_tests, python_tests
+from checks import (
+    CASE_FLOORS,
+    NATIVE_FLOORS,
+    complete_app_suite,
+    complete_tap,
+    node_tests,
+    python_tests,
+    suite_path,
+)
 from plan import ISSUES, REQUIRED, select, WORKFLOWS
 from regressions import check_branding, check_rollback
 
@@ -157,6 +165,41 @@ class ResultTest(unittest.TestCase):
             summary.replace("0 errors", "1 errors"),
         ):
             self.assertFalse(complete_app_suite("clojure", case, 4))
+
+    def test_partial_native_summaries_fail_even_when_every_remaining_case_passes(self):
+        for key, (selected, expected) in NATIVE_FLOORS.items():
+            kind = key.split(":")[0]
+
+            def report(count):
+                if kind == "jest":
+                    return f"SUMMARY files={selected} passed={count} failed=0 skipped=0"
+                return f"Ran {selected} tests in 1.2 seconds\n{count} assertions, 0 failures, 0 errors."
+
+            with self.subTest(scope=key):
+                self.assertTrue(complete_app_suite(kind, report(expected), selected, expected))
+                self.assertFalse(complete_app_suite(kind, report(expected - 1), selected, expected))
+
+    def test_python_and_node_reject_a_green_subset_in_a_surviving_module(self):
+        with (
+            TemporaryDirectory() as directory,
+            redirect_stderr(io.StringIO()),
+            redirect_stdout(io.StringIO()),
+        ):
+            root = Path(directory)
+            (root / "test_subset_floor.py").write_text(
+                "import unittest\nclass Service(unittest.TestCase):\n    def test_total(self): self.assertEqual(sum([1, 2]), 3)\n"
+            )
+            script = root / "subset.test.cjs"
+            script.write_text(
+                "require('node:test')('total', () => require('node:assert/strict').equal(1 + 2, 3));"
+            )
+            with patch.dict(CASE_FLOORS, {suite_path(root): 2, suite_path(script): 2}):
+                with self.assertRaisesRegex(SystemExit, "at least 2"):
+                    python_tests(directory)
+                with self.assertRaisesRegex(SystemExit, "at least 2"):
+                    node_tests([str(script)])
+            python_tests(directory)
+            node_tests([str(script)])
 
     def test_feature_directory_cannot_hide_an_empty_python_module(self):
         with TemporaryDirectory() as directory, redirect_stderr(io.StringIO()):

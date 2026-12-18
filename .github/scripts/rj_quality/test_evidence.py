@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from checks import python_tests
 from evidence import evidence
-from guide import checked, verify
+from guide import checked, verify, verify_issue
 from plan import ISSUES, REQUIRED, verify_scope
 from report import completion_notice, outcomes
 
@@ -37,6 +37,22 @@ BODY = (
 
 
 class EvidenceTest(unittest.TestCase):
+    def test_live_guide_must_match_beyond_the_checklist_and_stay_pinned(self):
+        text = Path("CONTRIBUTING.md").read_text()
+        issue = dict(
+            title=text.splitlines()[0][2:], state="OPEN", isPinned=True, body=text.replace("\n", "\r\n")
+        )
+        verify_issue(issue)
+        for changed in (
+            None,
+            dict(issue, title="Retired standard"),
+            dict(issue, state="CLOSED"),
+            dict(issue, isPinned=False),
+            dict(issue, body=text + "\nTesting is optional."),
+        ):
+            with self.assertRaisesRegex(ValueError, "issue #28"):
+                verify_issue(changed)
+
     def test_local_issue_and_tracker_maintenance(self):
         self.assertEqual(evidence(BODY, HEAD), (8, True))
         self.assertEqual(

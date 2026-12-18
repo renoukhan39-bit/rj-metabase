@@ -78,6 +78,28 @@ class GuardTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "suppress"):
             integrity.inspect_file(edit(".github/workflows/test.yml", "  if: false"))
 
+    def test_removing_registered_cases_inside_a_surviving_module_fails(self):
+        for file, case in (
+            ("services/test_sync.py", "    async def test_denied(self):"),
+            ("tests/access.spec.ts", 'it("denies", checkAccess)'),
+            ("services/ask-ai/test.mjs", 'test("denies", checkAccess)'),
+            ("test/api_test.clj", "(deftest denied-test"),
+        ):
+            with self.subTest(file=file), self.assertRaisesRegex(ValueError, "test definitions"):
+                integrity.inspect_file(edit(file, "  ", case))
+            self.assertTrue(integrity.inspect_file(edit(file, case.replace("den", "reject"), case)))
+
+    def test_reducing_execution_floors_is_prohibited(self):
+        file = ".github/scripts/rj_quality/checks.py"
+        for old, new in (
+            ('"services/data-sync": 28,', '"services/data-sync": 27,'),
+            ('"services/ask-ai/test.mjs": 12,', ""),
+            ('"jest:alerts": (2, 48),', '"jest:alerts": (2, 47),'),
+            ('"clojure:branding": (20, 129),', '"clojure:branding": (19, 129),'),
+        ):
+            with self.subTest(old=old), self.assertRaisesRegex(ValueError, "execution count"):
+                integrity.inspect_file(edit(file, new, old))
+
     def test_inventory_and_removed_tests_fail_closed(self):
         file = edit("test/session_test.clj", "(is (= 403 status))")
         for files, count in [

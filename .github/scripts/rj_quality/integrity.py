@@ -31,6 +31,7 @@ PROTECTED = (
 )
 TEST = re.compile(r"(^|[/._-])(tests?|spec|smoke|browser|live|e2e|verify|fixtures?|snapshots?)([/._-]|$)")
 CODE = {".clj", ".cljc", ".cljs", ".js", ".jsx", ".ts", ".tsx", ".cjs", ".mjs", ".py", ".sh"}
+CASE = re.compile(r"^\s*(?:(?:async\s+)?def\s+test_\w+\s*\(|(?:test|it)\s*\(|\((?:[\w.-]+/)?deftest\s+)")
 DISABLE = re.compile(
     r"\b(?:describe|it|test|suite)\.(?:only|skip|todo|fixme)\b|\b(?:xit|xdescribe|fit|fdescribe)\s*\("
     r"|@(?:unittest\.)?(?:skip\w*|expectedFailure)\b|\b(?:skipTest|pytest\.(?:mark\.)?(?:skip\w*|xfail))\b"
@@ -90,6 +91,11 @@ def floors(name, rows):
             if match:
                 limits[match[1]] = int(match[2])
         if name.endswith("/checks.py"):
+            if match := re.fullmatch(r'\s*"([^"]+)":\s*(\d+),\s*', line):
+                limits[match[1] + " tests"] = int(match[2])
+            if match := re.fullmatch(r'\s*"((?:jest|clojure):[^"]+)":\s*\((\d+),\s*(\d+)\),\s*', line):
+                limits[match[1] + " selections"] = int(match[2])
+                limits[match[1] + " results"] = int(match[3])
             match = re.fullmatch(r'\s*"([^"]+)":\s*\("[^"]+",\s*(\d+),\s*(\d+)\),\s*', line)
             if match:
                 limits[match[1] + " lines"] = int(match[2])
@@ -116,16 +122,21 @@ def inspect_file(file):
             or sum(line.startswith("-") for line in patch.splitlines()) != file["deletions"]
         ):
             raise ValueError("Missing or truncated verification diff. Split large PRs")
-    previous = floors(old, (row[1:] for row in patch.splitlines() if row.startswith("-")))
-    proposed = floors(name, (row[1:] for row in patch.splitlines() if row.startswith("+")))
+    removed = [row[1:] for row in patch.splitlines() if row.startswith("-")]
+    added = [row[1:] for row in patch.splitlines() if row.startswith("+")]
+    if (
+        test
+        and source
+        and sum(bool(CASE.match(r)) for r in removed) > sum(bool(CASE.match(r)) for r in added)
+    ):
+        raise ValueError("Restore missing test definitions. Preserve the regression when refactoring.")
+    previous = floors(old, removed)
+    proposed = floors(name, added)
     if any(proposed.get(key, -1) < value for key, value in previous.items()):
         raise ValueError(
-            "Restore the coverage floor. Removed or reduced coverage thresholds are prohibited."
+            "Restore the coverage floor or execution count. Thresholds cannot be deleted or reduced."
         )
-    for row in patch.splitlines():
-        if not row.startswith("+"):
-            continue
-        line = row[1:]
+    for line in added:
         if (source or workflow) and (DISABLE.search(line) or FAKE.search(line)):
             if not literal_example(name, line):
                 raise ValueError("Disabled check, placeholder or vacuous assertion")
@@ -172,13 +183,15 @@ def api(path, pages=False):
     return [item for page in data for item in page] if pages else data
 
 
-def main():
+def main(expected_base=None):
     path = f"pulls/{int(os.environ['PR_NUMBER'])}"
     pr = api(path)
     sha = os.environ["PR_HEAD"]
     if pr["head"]["sha"] != sha or pr["base"]["ref"] != "main":
         raise ValueError("Stale PR or unexpected target")
-    evidence(pr["body"], sha)
+    if expected_base and pr["base"]["sha"] != expected_base:
+        raise ValueError("The base changed while resolving this PR")
+    _, closes = evidence(pr["body"], sha)
     files = api(path + "/files?per_page=100", pages=True)
     if inspect_files(files, pr["changed_files"]):
         candidates = reviewers(api(path + "/reviews?per_page=100", pages=True), pr["user"]["login"], sha)
@@ -198,6 +211,9 @@ def main():
     ):
         raise ValueError("PR changed during inspection. Review again.")
     print(f"Verified {len(files)} files and the evidence for {sha}")
+    changed = {f["filename"] for f in files}
+    changed.update(f["previous_filename"] for f in files if "previous_filename" in f)
+    return changed, closes
 
 
 if __name__ == "__main__":
