@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F15",
+  "tab_id": "f15",
+  "tab_label": "F15 CI Quality Gate",
+  "title": "F15 CI Quality Gate (R37-F15)",
+  "endpoint": "/api/v2/rj_metabase/ci-suite",
+  "alias_endpoint": "/api/v2/rj_metabase/automated-contract-load-regression-ci-suite",
+  "fields": []
+}
