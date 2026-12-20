@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F28",
+  "tab_id": "f28",
+  "tab_label": "F28 LightRAG Graph",
+  "title": "F28 LightRAG Graph (R37-F28)",
+  "endpoint": "/api/v2/rj_metabase/lightrag-graph",
+  "alias_endpoint": "/api/v2/rj_metabase/r42-lightrag-multi-hop-context-enrichment",
+  "fields": []
+}
