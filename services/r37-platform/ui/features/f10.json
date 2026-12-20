@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F10",
+  "tab_id": "f10",
+  "tab_label": "F10 AI Router &amp; DLP",
+  "title": "F10 AI Router &amp; DLP (R37-F10)",
+  "endpoint": "/api/v2/rj_metabase/ai-router",
+  "alias_endpoint": "/api/v2/rj_metabase/r38-unified-ai-router-dlp-guardrails",
+  "fields": []
+}
