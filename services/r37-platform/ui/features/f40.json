@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F40",
+  "tab_id": "f40",
+  "tab_label": "F40 Platform Integration",
+  "title": "F40 Platform Integration (R37-F40)",
+  "endpoint": "/api/v2/rj_metabase/platform-integration",
+  "alias_endpoint": "/api/v2/rj_metabase/final-platform-integration",
+  "fields": []
+}
