@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F52",
+  "tab_id": "f52",
+  "tab_label": "F52 Branded Reports",
+  "title": "F52 Branded Reports (R37-F52)",
+  "endpoint": "/api/v2/rj_metabase/branded-reports",
+  "alias_endpoint": "/api/v2/rj_metabase/scheduled-branded-pdf-deck-reports",
+  "fields": []
+}
