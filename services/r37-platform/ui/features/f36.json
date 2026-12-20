@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F36",
+  "tab_id": "f36",
+  "tab_label": "F36 Multi-Region",
+  "title": "F36 Multi-Region (R37-F36)",
+  "endpoint": "/api/v2/rj_metabase/multi-region",
+  "alias_endpoint": "/api/v2/rj_metabase/active-active-multi-region-geo-replication",
+  "fields": []
+}
