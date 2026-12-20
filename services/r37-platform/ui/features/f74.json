@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F74",
+  "tab_id": "f74",
+  "tab_label": "F74 Viz Plugin SDK",
+  "title": "F74 Viz Plugin SDK (R37-F74)",
+  "endpoint": "/api/v2/rj_metabase/viz-plugins",
+  "alias_endpoint": "/api/v2/rj_metabase/custom-vega-lite-react-viz-plugin-sdk",
+  "fields": []
+}
