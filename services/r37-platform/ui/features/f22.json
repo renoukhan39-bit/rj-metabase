@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F22",
+  "tab_id": "f22",
+  "tab_label": "F22 CRDT Collab",
+  "title": "F22 CRDT Collab (R37-F22)",
+  "endpoint": "/api/v2/rj_metabase/crdt-snapshots",
+  "alias_endpoint": "/api/v2/rj_metabase/r11-crdt-multiplayer-co-editing-presence",
+  "fields": []
+}
