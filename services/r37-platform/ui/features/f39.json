@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F39",
+  "tab_id": "f39",
+  "tab_label": "F39 Standalone Desktop",
+  "title": "F39 Standalone Desktop (R37-F39)",
+  "endpoint": "/api/v2/rj_metabase/desktop-sync",
+  "alias_endpoint": "/api/v2/rj_metabase/standalone-desktop-application",
+  "fields": []
+}
