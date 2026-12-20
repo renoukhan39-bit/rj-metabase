@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F64",
+  "tab_id": "f64",
+  "tab_label": "F64 Billing Telemetry",
+  "title": "F64 Billing Telemetry (R37-F64)",
+  "endpoint": "/api/v2/rj_metabase/billing-telemetry",
+  "alias_endpoint": "/api/v2/rj_metabase/multi-tenant-usage-billing-telemetry",
+  "fields": []
+}
