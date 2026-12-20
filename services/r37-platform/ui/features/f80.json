@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F80",
+  "tab_id": "f80",
+  "tab_label": "F80 Autonomous NL BI",
+  "title": "F80 Autonomous NL BI (R37-F80)",
+  "endpoint": "/api/v2/rj_metabase/autonomous-nl",
+  "alias_endpoint": "/api/v2/rj_metabase/autonomous-natural-language-ai-execution",
+  "fields": []
+}
