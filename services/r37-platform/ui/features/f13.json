@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F13",
+  "tab_id": "f13",
+  "tab_label": "F13 CloudEvents Outbox",
+  "title": "F13 CloudEvents Outbox (R37-F13)",
+  "endpoint": "/api/v2/rj_metabase/cloudevents-outbox",
+  "alias_endpoint": "/api/v2/rj_metabase/r03-cloudevents-durable-workflow-bridge",
+  "fields": []
+}
