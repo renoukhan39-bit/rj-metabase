@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F23",
+  "tab_id": "f23",
+  "tab_label": "F23 Embed Dashboards",
+  "title": "F23 Embed Dashboards (R37-F23)",
+  "endpoint": "/api/v2/rj_metabase/embedded-dashboards",
+  "alias_endpoint": "/api/v2/rj_metabase/r37-embedded-analytics-executive-dashboards",
+  "fields": []
+}
