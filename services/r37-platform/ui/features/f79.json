@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F79",
+  "tab_id": "f79",
+  "tab_label": "F79 AI Model Audit",
+  "title": "F79 AI Model Audit (R37-F79)",
+  "endpoint": "/api/v2/rj_metabase/ai-model-audits",
+  "alias_endpoint": "/api/v2/rj_metabase/open-weight-ai-model-research-licensing-audit",
+  "fields": []
+}
