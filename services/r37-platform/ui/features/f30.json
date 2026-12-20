@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F30",
+  "tab_id": "f30",
+  "tab_label": "F30 Neural OCR",
+  "title": "F30 Neural OCR (R37-F30)",
+  "endpoint": "/api/v2/rj_metabase/ocr-ingest",
+  "alias_endpoint": "/api/v2/rj_metabase/r34-neural-ocr-r43-attachment-ingestion",
+  "fields": []
+}
