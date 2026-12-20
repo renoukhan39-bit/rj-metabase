@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F27",
+  "tab_id": "f27",
+  "tab_label": "F27 SSO &amp; SCIM",
+  "title": "F27 SSO &amp; SCIM (R37-F27)",
+  "endpoint": "/api/v2/rj_metabase/enterprise-sso-scim",
+  "alias_endpoint": "/api/v2/rj_metabase/sso-saml-oidc-scim-immutable-audit-log",
+  "fields": []
+}
