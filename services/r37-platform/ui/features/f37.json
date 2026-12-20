@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F37",
+  "tab_id": "f37",
+  "tab_label": "F37 Federated Sharing",
+  "title": "F37 Federated Sharing (R37-F37)",
+  "endpoint": "/api/v2/rj_metabase/federated-sharing",
+  "alias_endpoint": "/api/v2/rj_metabase/cross-org-federated-sharing-data-marketplace",
+  "fields": []
+}
