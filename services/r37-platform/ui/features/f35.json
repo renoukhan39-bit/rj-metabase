@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F35",
+  "tab_id": "f35",
+  "tab_label": "F35 Autonomous Agent",
+  "title": "F35 Autonomous Agent (R37-F35)",
+  "endpoint": "/api/v2/rj_metabase/autonomous-agents",
+  "alias_endpoint": "/api/v2/rj_metabase/self-optimizing-autonomous-domain-agent-v2",
+  "fields": []
+}
