@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F02",
+  "tab_id": "f02",
+  "tab_label": "F02 Embed SDK v2",
+  "title": "F02 Embed SDK v2 (R37-F02)",
+  "endpoint": "/api/v2/rj_metabase/embed-sdk",
+  "alias_endpoint": "/api/v2/rj_metabase/white-label-react-embedding-sdk-v2",
+  "fields": []
+}
