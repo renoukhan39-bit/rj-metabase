@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F56",
+  "tab_id": "f56",
+  "tab_label": "F56 Typeahead Index",
+  "title": "F56 Typeahead Index (R37-F56)",
+  "endpoint": "/api/v2/rj_metabase/typeahead-indexes",
+  "alias_endpoint": "/api/v2/rj_metabase/sub-second-typeahead-filter-indexer",
+  "fields": []
+}
