@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F17",
+  "tab_id": "f17",
+  "tab_label": "F17 Storage Partitions",
+  "title": "F17 Storage Partitions (R37-F17)",
+  "endpoint": "/api/v2/rj_metabase/storage-partitions",
+  "alias_endpoint": "/api/v2/rj_metabase/postgres-object-store-partitioning-backup",
+  "fields": []
+}
