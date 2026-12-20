@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F03",
+  "tab_id": "f03",
+  "tab_label": "F03 Metabot NL2SQL",
+  "title": "F03 Metabot NL2SQL (R37-F03)",
+  "endpoint": "/api/v2/rj_metabase/metabot",
+  "alias_endpoint": "/api/v2/rj_metabase/r38-metabot-natural-language-to-sql",
+  "fields": []
+}
