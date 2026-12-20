@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F66",
+  "tab_id": "f66",
+  "tab_label": "F66 ZK Analytical Vault",
+  "title": "F66 ZK Analytical Vault (R37-F66)",
+  "endpoint": "/api/v2/rj_metabase/zk-vaults",
+  "alias_endpoint": "/api/v2/rj_metabase/e2ee-zero-knowledge-analytical-vault",
+  "fields": []
+}
