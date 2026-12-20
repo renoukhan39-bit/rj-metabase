@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F73",
+  "tab_id": "f73",
+  "tab_label": "F73 Audit Sink",
+  "title": "F73 Audit Sink (R37-F73)",
+  "endpoint": "/api/v2/rj_metabase/compliance-audit-sinks",
+  "alias_endpoint": "/api/v2/rj_metabase/automated-soc2-hipaa-query-audit-sink",
+  "fields": []
+}
