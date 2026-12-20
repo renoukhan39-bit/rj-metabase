@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F16",
+  "tab_id": "f16",
+  "tab_label": "F16 Frozen SDKs",
+  "title": "F16 Frozen SDKs (R37-F16)",
+  "endpoint": "/api/v2/rj_metabase/sdk-contracts",
+  "alias_endpoint": "/api/v2/rj_metabase/frozen-v1-0-openapi-grpc-typed-client-sdks",
+  "fields": []
+}
