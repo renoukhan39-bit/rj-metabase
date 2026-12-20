@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F12",
+  "tab_id": "f12",
+  "tab_label": "F12 Typed MCP",
+  "title": "F12 Typed MCP (R37-F12)",
+  "endpoint": "/api/v2/rj_metabase/mcp",
+  "alias_endpoint": "/api/v2/rj_metabase/typed-mcp-server-tool-schema-contract",
+  "fields": []
+}
