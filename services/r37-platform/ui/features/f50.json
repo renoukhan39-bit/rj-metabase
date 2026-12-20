@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F50",
+  "tab_id": "f50",
+  "tab_label": "F50 Variance Trees",
+  "title": "F50 Variance Trees (R37-F50)",
+  "endpoint": "/api/v2/rj_metabase/variance-trees",
+  "alias_endpoint": "/api/v2/rj_metabase/automated-root-cause-variance-tree",
+  "fields": []
+}
