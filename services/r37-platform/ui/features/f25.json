@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F25",
+  "tab_id": "f25",
+  "tab_label": "F25 Feature Flags",
+  "title": "F25 Feature Flags (R37-F25)",
+  "endpoint": "/api/v2/rj_metabase/feature-flags",
+  "alias_endpoint": "/api/v2/rj_metabase/r16-feature-flags-controlled-rollout-sdk",
+  "fields": []
+}
