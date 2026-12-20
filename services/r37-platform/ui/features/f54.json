@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F54",
+  "tab_id": "f54",
+  "tab_label": "F54 Data Lineage",
+  "title": "F54 Data Lineage (R37-F54)",
+  "endpoint": "/api/v2/rj_metabase/data-lineage",
+  "alias_endpoint": "/api/v2/rj_metabase/cross-db-natural-language-data-lineage",
+  "fields": []
+}
