@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F46",
+  "tab_id": "f46",
+  "tab_label": "F46 BI-as-Code GitOps ",
+  "title": "F46 BI-as-Code GitOps  (R37-F46)",
+  "endpoint": "/api/v2/rj_metabase/bi-as-code",
+  "alias_endpoint": "/api/v2/rj_metabase/bi-as-code-gitops-ci-schema-gate",
+  "fields": []
+}
