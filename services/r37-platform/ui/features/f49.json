@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F49",
+  "tab_id": "f49",
+  "tab_label": "F49 Materialized Cubes",
+  "title": "F49 Materialized Cubes (R37-F49)",
+  "endpoint": "/api/v2/rj_metabase/materialized-cubes",
+  "alias_endpoint": "/api/v2/rj_metabase/materialized-cube-pre-aggregation-cache",
+  "fields": []
+}
