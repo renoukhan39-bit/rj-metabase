@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F51",
+  "tab_id": "f51",
+  "tab_label": "F51 Anomaly Watchdog",
+  "title": "F51 Anomaly Watchdog (R37-F51)",
+  "endpoint": "/api/v2/rj_metabase/anomaly-watchdogs",
+  "alias_endpoint": "/api/v2/rj_metabase/proactive-anomaly-threshold-watchdog",
+  "fields": []
+}
