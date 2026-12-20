@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F59",
+  "tab_id": "f59",
+  "tab_label": "F59 Query Cost-Guard",
+  "title": "F59 Query Cost-Guard (R37-F59)",
+  "endpoint": "/api/v2/rj_metabase/query-cost-guards",
+  "alias_endpoint": "/api/v2/rj_metabase/query-cost-guard-warehouse-budgeter",
+  "fields": []
+}
