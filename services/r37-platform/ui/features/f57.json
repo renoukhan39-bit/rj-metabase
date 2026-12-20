@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F57",
+  "tab_id": "f57",
+  "tab_label": "F57 Pivot What-If",
+  "title": "F57 Pivot What-If (R37-F57)",
+  "endpoint": "/api/v2/rj_metabase/pivot-grids",
+  "alias_endpoint": "/api/v2/rj_metabase/spreadsheet-style-pivot-what-if-grid",
+  "fields": []
+}
