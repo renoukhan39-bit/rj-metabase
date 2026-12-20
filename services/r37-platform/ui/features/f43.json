@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F43",
+  "tab_id": "f43",
+  "tab_label": "F43 Zero-Seat Embed",
+  "title": "F43 Zero-Seat Embed (R37-F43)",
+  "endpoint": "/api/v2/rj_metabase/zero-seat-embeds",
+  "alias_endpoint": "/api/v2/rj_metabase/zero-seat-multi-tenant-embed-sdk",
+  "fields": []
+}
