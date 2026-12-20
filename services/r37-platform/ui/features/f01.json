@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F01",
+  "tab_id": "f01",
+  "tab_label": "F01 Semantic Metrics",
+  "title": "F01 Semantic Metrics (R37-F01)",
+  "endpoint": "/api/v2/rj_metabase/metrics",
+  "alias_endpoint": "/api/v2/rj_metabase/governed-semantic-metric-layer",
+  "fields": []
+}
