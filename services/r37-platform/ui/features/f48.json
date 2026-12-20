@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F48",
+  "tab_id": "f48",
+  "tab_label": "F48 Action Writeback",
+  "title": "F48 Action Writeback (R37-F48)",
+  "endpoint": "/api/v2/rj_metabase/action-writebacks",
+  "alias_endpoint": "/api/v2/rj_metabase/interactive-action-writeback-r03-trigger",
+  "fields": []
+}
