@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F76",
+  "tab_id": "f76",
+  "tab_label": "F76 Desktop IDE",
+  "title": "F76 Desktop IDE (R37-F76)",
+  "endpoint": "/api/v2/rj_metabase/desktop-ide",
+  "alias_endpoint": "/api/v2/rj_metabase/independent-tauri-desktop-sql-duckdb-ide",
+  "fields": []
+}
