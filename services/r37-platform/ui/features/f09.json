@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F09",
+  "tab_id": "f09",
+  "tab_label": "F09 Authzed ReBAC",
+  "title": "F09 Authzed ReBAC (R37-F09)",
+  "endpoint": "/api/v2/rj_metabase/authzed",
+  "alias_endpoint": "/api/v2/rj_metabase/r22-authzed-rebac-tenant-isolation",
+  "fields": []
+}
