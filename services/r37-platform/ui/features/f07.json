@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F07",
+  "tab_id": "f07",
+  "tab_label": "F07 GitOps Bundles",
+  "title": "F07 GitOps Bundles (R37-F07)",
+  "endpoint": "/api/v2/rj_metabase/gitops",
+  "alias_endpoint": "/api/v2/rj_metabase/gitops-dashboard-model-serialization",
+  "fields": []
+}
