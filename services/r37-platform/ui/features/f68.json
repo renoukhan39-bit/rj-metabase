@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F68",
+  "tab_id": "f68",
+  "tab_label": "F68 Drill-Through",
+  "title": "F68 Drill-Through (R37-F68)",
+  "endpoint": "/api/v2/rj_metabase/drill-through",
+  "alias_endpoint": "/api/v2/rj_metabase/dynamic-drill-through-record-inspector",
+  "fields": []
+}
