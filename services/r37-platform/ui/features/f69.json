@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F69",
+  "tab_id": "f69",
+  "tab_label": "F69 Replica Router",
+  "title": "F69 Replica Router (R37-F69)",
+  "endpoint": "/api/v2/rj_metabase/replica-routers",
+  "alias_endpoint": "/api/v2/rj_metabase/multi-region-read-replica-query-router",
+  "fields": []
+}
