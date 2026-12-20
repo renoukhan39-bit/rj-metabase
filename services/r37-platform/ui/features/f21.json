@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F21",
+  "tab_id": "f21",
+  "tab_label": "F21 Edge Cache",
+  "title": "F21 Edge Cache (R37-F21)",
+  "endpoint": "/api/v2/rj_metabase/edge-cache",
+  "alias_endpoint": "/api/v2/rj_metabase/edge-caching-streaming-latency-optimization",
+  "fields": []
+}
