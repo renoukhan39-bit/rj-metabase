@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F31",
+  "tab_id": "f31",
+  "tab_label": "F31 Sovereign Bundle",
+  "title": "F31 Sovereign Bundle (R37-F31)",
+  "endpoint": "/api/v2/rj_metabase/sovereign-bundles",
+  "alias_endpoint": "/api/v2/rj_metabase/air-gapped-sovereign-docker-helm-bundle",
+  "fields": []
+}
