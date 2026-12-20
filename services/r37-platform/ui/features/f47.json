@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F47",
+  "tab_id": "f47",
+  "tab_label": "F47 ClickHouse Funnels",
+  "title": "F47 ClickHouse Funnels (R37-F47)",
+  "endpoint": "/api/v2/rj_metabase/clickhouse-funnels",
+  "alias_endpoint": "/api/v2/rj_metabase/r07-clickhouse-live-funnel-cohort-bi",
+  "fields": []
+}
