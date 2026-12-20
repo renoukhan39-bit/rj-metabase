@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RJ Metabase R37 Studio</title>
+  <link rel="stylesheet" href="/r37-studio/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <h1>RJ Metabase R37 Studio</h1>
+      <p class="subtitle">Zero-Collision Modular R37 Control Plane</p>
+    </div>
+    <div class="auth-bar">
+      <label for="apiKeyInput">API Key</label>
+      <input id="apiKeyInput" type="password" placeholder="r37_live_..." autocomplete="off" />
+      <span id="healthBadge" class="badge neutral">Checking...</span>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist" id="featureTabs">
+    <!-- FEATURE_TABS_SLOT -->
+  </nav>
+
+  <main class="container">
+    <section id="statusBanner" class="banner hidden" role="status" aria-live="polite"></section>
+    <div class="workspace-grid">
+      <section class="card form-card">
+        <div class="card-header">
+          <h2 id="formTitle">Select a Feature Tab</h2>
+          <span id="endpointPill" class="pill">/api/health</span>
+        </div>
+        <form id="featureForm">
+          <div id="formFields"></div>
+          <div class="form-actions">
+            <button id="submitBtn" type="submit" class="btn primary">Create Record</button>
+            <button id="refreshBtn" type="button" class="btn secondary">Refresh List</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="card list-card">
+        <div class="card-header">
+          <h2>Persisted Tenant Records</h2>
+          <span id="recordCount" class="badge neutral">0 records</span>
+        </div>
+        <div id="stateView" class="state-view empty">
+          Enter an API key and click Refresh List to load records.
+        </div>
+        <div id="recordsTableWrap" class="table-wrap hidden">
+          <table>
+            <thead>
+              <tr><th>ID</th><th>Status</th><th>Version</th><th>Actions</th></tr>
+            </thead>
+            <tbody id="recordsBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <section class="card inspector-card">
+      <div class="card-header">
+        <h2>Latest Response / Inspector</h2>
+        <button id="clearInspectorBtn" type="button" class="btn ghost">Clear</button>
+      </div>
+      <pre id="inspectorOut">{}</pre>
+    </section>
+  </main>
+
+  <script src="/r37-studio/app.js"></script>
+</body>
+</html>
