@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F78",
+  "tab_id": "f78",
+  "tab_label": "F78 StrataIQ Spine",
+  "title": "F78 StrataIQ Spine (R37-F78)",
+  "endpoint": "/api/v2/rj_metabase/strataiq-spines",
+  "alias_endpoint": "/api/v2/rj_metabase/p6-strataiq-unified-bi-spine-blueprint",
+  "fields": []
+}
