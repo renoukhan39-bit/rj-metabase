@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F55",
+  "tab_id": "f55",
+  "tab_label": "F55 Lakehouse Upload",
+  "title": "F55 Lakehouse Upload (R37-F55)",
+  "endpoint": "/api/v2/rj_metabase/lakehouse-uploads",
+  "alias_endpoint": "/api/v2/rj_metabase/self-serve-csv-parquet-lakehouse-upload",
+  "fields": []
+}
