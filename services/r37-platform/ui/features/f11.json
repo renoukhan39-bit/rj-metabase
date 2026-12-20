@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F11",
+  "tab_id": "f11",
+  "tab_label": "F11 Telemetry &amp; SLO",
+  "title": "F11 Telemetry &amp; SLO (R37-F11)",
+  "endpoint": "/api/v2/rj_metabase/telemetry",
+  "alias_endpoint": "/api/v2/rj_metabase/r07-telemetry-error-usage-metering-hook",
+  "fields": []
+}
