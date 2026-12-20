@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F72",
+  "tab_id": "f72",
+  "tab_label": "F72 Voice Boardroom",
+  "title": "F72 Voice Boardroom (R37-F72)",
+  "endpoint": "/api/v2/rj_metabase/voice-boardroom",
+  "alias_endpoint": "/api/v2/rj_metabase/voice-to-dashboard-live-boardroom-mode",
+  "fields": []
+}
