@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F60",
+  "tab_id": "f60",
+  "tab_label": "F60 H3 Geospatial",
+  "title": "F60 H3 Geospatial (R37-F60)",
+  "endpoint": "/api/v2/rj_metabase/h3-geospatial",
+  "alias_endpoint": "/api/v2/rj_metabase/geospatial-choropleth-h3-binning-view",
+  "fields": []
+}
