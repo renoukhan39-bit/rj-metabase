@@ -1,0 +1,25 @@
+{
+  "name": "RJ Metabase Main Protection",
+  "target": "branch",
+  "enforcement": "active",
+  "conditions": {
+    "ref_name": {
+      "include": ["refs/heads/main"],
+      "exclude": []
+    }
+  },
+  "rules": [
+    { "type": "deletion" },
+    { "type": "non_fast_forward" },
+    {
+      "type": "required_status_checks",
+      "parameters": {
+        "strict_required_status_checks_policy": true,
+        "required_status_checks": [
+          { "context": "RJ Metabase Verification Gate" },
+          { "context": "RJ policy integrity" }
+        ]
+      }
+    }
+  ]
+}

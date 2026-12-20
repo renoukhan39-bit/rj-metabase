@@ -1,0 +1,9 @@
+# Governance & Verification Gate Ownership
+/.github/workflows/ @renoukhan39-bit
+/scripts/ci/ @renoukhan39-bit
+/ci/ @renoukhan39-bit
+/docs/engineering/ @renoukhan39-bit
+/services/r37-platform/auth_guard.py @renoukhan39-bit
+/services/r37-platform/db.py @renoukhan39-bit
+/AGENTS.md @renoukhan39-bit
+/CONTRIBUTING.md @renoukhan39-bit
