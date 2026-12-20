@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F20",
+  "tab_id": "f20",
+  "tab_label": "F20 Stripe Billing",
+  "title": "F20 Stripe Billing (R37-F20)",
+  "endpoint": "/api/v2/rj_metabase/billing-entitlements",
+  "alias_endpoint": "/api/v2/rj_metabase/stripe-usage-metering-self-serve-billing",
+  "fields": []
+}
