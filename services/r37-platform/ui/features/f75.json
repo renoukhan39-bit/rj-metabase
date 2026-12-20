@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F75",
+  "tab_id": "f75",
+  "tab_label": "F75 Web App SaaS",
+  "title": "F75 Web App SaaS (R37-F75)",
+  "endpoint": "/api/v2/rj_metabase/web-workspaces",
+  "alias_endpoint": "/api/v2/rj_metabase/independent-web-application",
+  "fields": []
+}
