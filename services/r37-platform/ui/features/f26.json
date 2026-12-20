@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F26",
+  "tab_id": "f26",
+  "tab_label": "F26 Email Edge",
+  "title": "F26 Email Edge (R37-F26)",
+  "endpoint": "/api/v2/rj_metabase/email-edge",
+  "alias_endpoint": "/api/v2/rj_metabase/r25-branded-email-edge-inbound-reply-pipe",
+  "fields": []
+}
