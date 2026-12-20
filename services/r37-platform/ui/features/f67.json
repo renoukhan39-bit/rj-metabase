@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F67",
+  "tab_id": "f67",
+  "tab_label": "F67 VoC Cross-Tab",
+  "title": "F67 VoC Cross-Tab (R37-F67)",
+  "endpoint": "/api/v2/rj_metabase/voc-crosstabs",
+  "alias_endpoint": "/api/v2/rj_metabase/r22-voc-qual-to-quant-cross-tab-bridge",
+  "fields": []
+}
