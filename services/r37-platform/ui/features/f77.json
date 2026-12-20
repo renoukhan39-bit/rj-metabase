@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F77",
+  "tab_id": "f77",
+  "tab_label": "F77 Data-App Builder",
+  "title": "F77 Data-App Builder (R37-F77)",
+  "endpoint": "/api/v2/rj_metabase/data-apps",
+  "alias_endpoint": "/api/v2/rj_metabase/data-app-interactive-form-workflow-builder",
+  "fields": []
+}
