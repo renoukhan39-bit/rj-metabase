@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F19",
+  "tab_id": "f19",
+  "tab_label": "F19 Onboarding",
+  "title": "F19 Onboarding (R37-F19)",
+  "endpoint": "/api/v2/rj_metabase/onboarding",
+  "alias_endpoint": "/api/v2/rj_metabase/zero-friction-importer-interactive-templates",
+  "fields": []
+}
