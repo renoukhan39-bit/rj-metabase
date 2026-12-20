@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F63",
+  "tab_id": "f63",
+  "tab_label": "F63 Schema Drift",
+  "title": "F63 Schema Drift (R37-F63)",
+  "endpoint": "/api/v2/rj_metabase/schema-drift",
+  "alias_endpoint": "/api/v2/rj_metabase/automated-warehouse-schema-drift-alert",
+  "fields": []
+}
