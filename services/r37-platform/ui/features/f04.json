@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F04",
+  "tab_id": "f04",
+  "tab_label": "F04 ClickHouse Flight",
+  "title": "F04 ClickHouse Flight (R37-F04)",
+  "endpoint": "/api/v2/rj_metabase/connectors",
+  "alias_endpoint": "/api/v2/rj_metabase/clickhouse-r07-arrow-flight-connector",
+  "fields": []
+}
