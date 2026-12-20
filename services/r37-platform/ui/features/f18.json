@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F18",
+  "tab_id": "f18",
+  "tab_label": "F18 E2EE Vault",
+  "title": "F18 E2EE Vault (R37-F18)",
+  "endpoint": "/api/v2/rj_metabase/e2ee-vault",
+  "alias_endpoint": "/api/v2/rj_metabase/r08-zero-knowledge-e2ee-sensitive-vault-mode",
+  "fields": []
+}
