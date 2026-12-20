@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F34",
+  "tab_id": "f34",
+  "tab_label": "F34 Offline PWA",
+  "title": "F34 Offline PWA (R37-F34)",
+  "endpoint": "/api/v2/rj_metabase/pwa-sync",
+  "alias_endpoint": "/api/v2/rj_metabase/offline-first-responsive-pwa-push-alerts",
+  "fields": []
+}
