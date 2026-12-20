@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F29",
+  "tab_id": "f29",
+  "tab_label": "F29 Voice &amp; TTS",
+  "title": "F29 Voice &amp; TTS (R37-F29)",
+  "endpoint": "/api/v2/rj_metabase/voice-sessions",
+  "alias_endpoint": "/api/v2/rj_metabase/r02-multilingual-tts-r10-voice-command-mode",
+  "fields": []
+}
