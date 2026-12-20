@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F32",
+  "tab_id": "f32",
+  "tab_label": "F32 Plugin Runtime",
+  "title": "F32 Plugin Runtime (R37-F32)",
+  "endpoint": "/api/v2/rj_metabase/plugin-runtime",
+  "alias_endpoint": "/api/v2/rj_metabase/sandboxed-plugin-marketplace-hook-runtime",
+  "fields": []
+}
