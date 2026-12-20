@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F41",
+  "tab_id": "f41",
+  "tab_label": "F41 Declarative Semant",
+  "title": "F41 Declarative Semant (R37-F41)",
+  "endpoint": "/api/v2/rj_metabase/semantic-metrics-v2",
+  "alias_endpoint": "/api/v2/rj_metabase/declarative-semantic-metrics-layer",
+  "fields": []
+}
