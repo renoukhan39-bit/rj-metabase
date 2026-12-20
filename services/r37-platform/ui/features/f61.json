@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F61",
+  "tab_id": "f61",
+  "tab_label": "F61 MCP Governed BI",
+  "title": "F61 MCP Governed BI (R37-F61)",
+  "endpoint": "/api/v2/rj_metabase/mcp-governed-bi",
+  "alias_endpoint": "/api/v2/rj_metabase/mcp-governed-bi-semantic-analyst",
+  "fields": []
+}
