@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F06",
+  "tab_id": "f06",
+  "tab_label": "F06 Exec Digests",
+  "title": "F06 Exec Digests (R37-F06)",
+  "endpoint": "/api/v2/rj_metabase/digests",
+  "alias_endpoint": "/api/v2/rj_metabase/scheduled-executive-pdf-slack-digests",
+  "fields": []
+}
