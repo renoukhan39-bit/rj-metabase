@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F38",
+  "tab_id": "f38",
+  "tab_label": "F38 Standalone Web",
+  "title": "F38 Standalone Web (R37-F38)",
+  "endpoint": "/api/v2/rj_metabase/web-sessions",
+  "alias_endpoint": "/api/v2/rj_metabase/standalone-web-application",
+  "fields": []
+}
