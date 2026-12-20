@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F71",
+  "tab_id": "f71",
+  "tab_label": "F71 Sovereign Airgap",
+  "title": "F71 Sovereign Airgap (R37-F71)",
+  "endpoint": "/api/v2/rj_metabase/airgap-packs",
+  "alias_endpoint": "/api/v2/rj_metabase/sovereign-air-gapped-bi-container-pack",
+  "fields": []
+}
