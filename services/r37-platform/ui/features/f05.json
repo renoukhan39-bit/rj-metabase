@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F05",
+  "tab_id": "f05",
+  "tab_label": "F05 ReBAC Governance",
+  "title": "F05 ReBAC Governance (R37-F05)",
+  "endpoint": "/api/v2/rj_metabase/rebac",
+  "alias_endpoint": "/api/v2/rj_metabase/row-column-level-r22-rebac-governance",
+  "fields": []
+}
