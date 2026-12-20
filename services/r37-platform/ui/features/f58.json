@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F58",
+  "tab_id": "f58",
+  "tab_label": "F58 Theme Studio",
+  "title": "F58 Theme Studio (R37-F58)",
+  "endpoint": "/api/v2/rj_metabase/theme-studios",
+  "alias_endpoint": "/api/v2/rj_metabase/white-label-theme-design-token-studio",
+  "fields": []
+}
