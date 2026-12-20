@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F24",
+  "tab_id": "f24",
+  "tab_label": "F24 PDF Exports",
+  "title": "F24 PDF Exports (R37-F24)",
+  "endpoint": "/api/v2/rj_metabase/pdf-exports",
+  "alias_endpoint": "/api/v2/rj_metabase/r01-deterministic-pdf-branded-report-export",
+  "fields": []
+}
