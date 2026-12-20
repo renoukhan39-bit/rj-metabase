@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F33",
+  "tab_id": "f33",
+  "tab_label": "F33 i18n &amp; RTL",
+  "title": "F33 i18n &amp; RTL (R37-F33)",
+  "endpoint": "/api/v2/rj_metabase/i18n-packs",
+  "alias_endpoint": "/api/v2/rj_metabase/full-i18n-rtl-regional-compliance-pack",
+  "fields": []
+}
