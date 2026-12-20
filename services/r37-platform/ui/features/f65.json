@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F65",
+  "tab_id": "f65",
+  "tab_label": "F65 Bayesian Cards",
+  "title": "F65 Bayesian Cards (R37-F65)",
+  "endpoint": "/api/v2/rj_metabase/bayesian-cards",
+  "alias_endpoint": "/api/v2/rj_metabase/r16-experiment-bayesian-metric-cards",
+  "fields": []
+}
