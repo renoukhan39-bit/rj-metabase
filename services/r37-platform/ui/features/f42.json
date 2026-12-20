@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F42",
+  "tab_id": "f42",
+  "tab_label": "F42 Embedded DuckDB + ",
+  "title": "F42 Embedded DuckDB +  (R37-F42)",
+  "endpoint": "/api/v2/rj_metabase/federated-joins",
+  "alias_endpoint": "/api/v2/rj_metabase/embedded-duckdb-arrow-flight-joins",
+  "fields": []
+}
