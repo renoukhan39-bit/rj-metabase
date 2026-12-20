@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F62",
+  "tab_id": "f62",
+  "tab_label": "F62 Streaming Tiles",
+  "title": "F62 Streaming Tiles (R37-F62)",
+  "endpoint": "/api/v2/rj_metabase/streaming-tiles",
+  "alias_endpoint": "/api/v2/rj_metabase/live-streaming-kafka-redpanda-tile",
+  "fields": []
+}
