@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F08",
+  "tab_id": "f08",
+  "tab_label": "F08 SaaS Analytics",
+  "title": "F08 SaaS Analytics (R37-F08)",
+  "endpoint": "/api/v2/rj_metabase/saas-analytics",
+  "alias_endpoint": "/api/v2/rj_metabase/multi-tenant-saas-customer-analytics",
+  "fields": []
+}
