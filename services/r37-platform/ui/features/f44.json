@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F44",
+  "tab_id": "f44",
+  "tab_label": "F44 SpiceDB SQL-AST",
+  "title": "F44 SpiceDB SQL-AST (R37-F44)",
+  "endpoint": "/api/v2/rj_metabase/spicedb-sql-ast",
+  "alias_endpoint": "/api/v2/rj_metabase/r22-spicedb-sql-ast-rls-cls-injector",
+  "fields": []
+}
