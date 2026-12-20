@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F53",
+  "tab_id": "f53",
+  "tab_label": "F53 Dynamic PII Mask",
+  "title": "F53 Dynamic PII Mask (R37-F53)",
+  "endpoint": "/api/v2/rj_metabase/pii-masking",
+  "alias_endpoint": "/api/v2/rj_metabase/dynamic-column-level-pii-masking",
+  "fields": []
+}
