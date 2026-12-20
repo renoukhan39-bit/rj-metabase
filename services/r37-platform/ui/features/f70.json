@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F70",
+  "tab_id": "f70",
+  "tab_label": "F70 Dashboard Profiler",
+  "title": "F70 Dashboard Profiler (R37-F70)",
+  "endpoint": "/api/v2/rj_metabase/dashboard-profilers",
+  "alias_endpoint": "/api/v2/rj_metabase/automated-dashboard-performance-profiler",
+  "fields": []
+}
