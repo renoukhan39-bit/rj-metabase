@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F45",
+  "tab_id": "f45",
+  "tab_label": "F45 Semantic Copilot",
+  "title": "F45 Semantic Copilot (R37-F45)",
+  "endpoint": "/api/v2/rj_metabase/semantic-sql-copilot",
+  "alias_endpoint": "/api/v2/rj_metabase/grounded-nl-to-semantic-sql-copilot",
+  "fields": []
+}
