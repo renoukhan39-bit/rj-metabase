@@ -1,0 +1,9 @@
+{
+  "feature_id": "R37-F14",
+  "tab_id": "f14",
+  "tab_label": "F14 Hybrid Search",
+  "title": "F14 Hybrid Search (R37-F14)",
+  "endpoint": "/api/v2/rj_metabase/hybrid-search",
+  "alias_endpoint": "/api/v2/rj_metabase/r24-hybrid-lexical-vector-search-adapter",
+  "fields": []
+}
